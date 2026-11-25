@@ -1,0 +1,19 @@
+node_modules/
+dist/
+coverage/
+reports/
+.stryker-tmp/
+/.idea/
+
+# Yarn 4: only the repo's own .yarnrc.yml (three settings, no registry, no credential) is tracked.
+.yarn/
+.pnp.*
+!.yarnrc.yml
+
+# Secrets never enter this repo. `env.example` (no dot) is the committed template.
+.env
+.env.*
+.envrc
+.npmrc
+*.pem
+*.key
