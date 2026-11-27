@@ -1,0 +1,30 @@
+# Dependencies, build output and tool output: not ours to format.
+node_modules/
+coverage/
+reports/
+.stryker-tmp/
+.qodana/
+
+# The package manager owns these; reformatting them fights it on every install.
+package.json
+yarn.lock
+
+# Vendored third-party semgrep rules, kept exactly as shipped so refreshing them stays a clean diff.
+semgrep/vendor/
+
+# Workflows, Dependabot and the CI tool lockfile follow GitHub's own conventions, not this config.
+.github/
+
+# Vitest snapshots are generated.
+test/__snapshots__/
+
+# Markdown is excluded on purpose: `proseWrap: "never"` would collapse every hand-wrapped paragraph of
+# CLAUDE.md and the docs onto one line, which makes their diffs unreadable.
+*.md
+
+# Core dumps (see .gitignore): prettier reads a file before deciding it cannot format it.
+core
+core.*
+
+# ⚠️ Applied migrations are immutable. The day one is applied outside the test database, a formatting rule
+# change must not rewrite it: list that file here by exact path, with the date it was applied.

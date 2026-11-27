@@ -1,0 +1,100 @@
+#-------------------------------------------------------------------------------#
+#               Qodana analysis is configured by qodana.yaml file               #
+#             https://www.jetbrains.com/help/qodana/qodana-yaml.html            #
+#-------------------------------------------------------------------------------#
+version: '1.0'
+
+# Full Ultimate inspection set: code quality + SAST / taint dataflow.
+# Ultimate & Ultimate Plus features unlock via QODANA_TOKEN (this repo's env file, run via ./qodana.sh).
+profile:
+  name: qodana.recommended
+
+# Qodana for JS/TS: the Ultimate-tier linter (no community JS variant exists). It covers both the .mts
+# sources and the .mjs configs here.
+# Docker images go under `image:`; `linter:` is for the linter *name* and makes the
+# CLI warn "has image value, please use --image param".
+# Tag must be a real image tag: only 2026.2, 2026.1, 2025.3, 2025.2, latest, and
+# the -eap variants are published.
+image: jetbrains/qodana-js:2026.2
+
+# ── SCA: third-party license audit (Ultimate Plus) ────────────────────────────
+# Scans npm/Yarn deps and surfaces license conflicts as problems. qpanel-admin-authenticated-authorization is private and carries no
+# `license` field, which Qodana reads as PROPRIETARY-LICENSE; `keys` is that project license and `allowed`
+# the dependency licenses accepted against it. A key that matches no project makes the rule silently do
+# nothing, so keep the key and the package.json in step.
+#
+# MPL-2.0 covers lightningcss, which arrives only as `vitest -> vite -> lightningcss`. It is a build/test-
+# time devDependency: never imported by the sources, never present outside node_modules. MPL is per-file
+# copyleft and triggers on distributing *modified* covered files, which we neither modify nor distribute.
+#
+# AGPL-3.0-or-later covers @thedoctorweb_agency/qpanel-common, the workspace's own shared library, which declares that licence
+# from 0.1.0 on (its package.json and LICENSE). The same accommodation the blueprint makes for @axiumine/koa-utils: it
+# is for that licence only, not a general licence for copyleft dependencies. qpanel-admin-authenticated-authorization is private and never distributed.
+raiseLicenseProblems: true
+licenseRules:
+  - keys: ['PROPRIETARY-LICENSE']
+    allowed: ['PROPRIETARY-LICENSE', 'MPL-2.0', 'AGPL-3.0-or-later']
+
+# Vulnerable-dependency check (SCA) and taint/SAST run automatically as part of
+# the recommended profile on the Ultimate linter — no extra key required.
+
+# ── Quality gate: severity, then coverage ──────────────────────────────────────
+# Severity first: without it the repo has no failure condition at all, because a scan prints "✗ Found N
+# new problems" and still exits 0 unless something under failureConditions says otherwise. critical/high
+# only — moderate stays advisory.
+#
+# The lcov it reads comes from `yarn test:cov` — qodana.sh runs it, or reuses the report the calling hook
+# just wrote when SKIP_TESTS=1. Never lower a threshold: a commit that needs a lower one needs a test.
+failureConditions:
+  severityThresholds:
+    critical: 0
+    high: 0
+  testCoverageThresholds:
+    total: 100 # whole project
+    fresh: 100 # new / changed code
+
+#Enable inspections
+#include:
+#  - name: <SomeEnabledInspectionId>
+
+# ── Disabled inspections ──────────────────────────────────────────────────────
+# semgrep/vendor holds third-party semgrep rulesets, refreshed by its own refresh.sh — not our code.
+# secrets.yml is a catalogue of credential-detection *patterns*, so it is full of example passwords and API
+# keys by design, and HardcodedPasswords reads those literals as real secrets. False positives on a file
+# whose entire purpose is to contain password-shaped strings.
+#
+# Scoped to the path, NOT disabled globally: a genuine hardcoded secret anywhere else in this repo must
+# still fail the build. Do not widen this to the whole semgrep/ dir either — custom.yml is ours and should
+# stay inspected.
+#
+# JSPrimitiveTypeWrapperUsage on scripts/coverage-audit.mjs is the one false positive with a nameable root
+# cause. `process.exitCode = 1` is the documented Node way for a script to fail without the truncated-pipe
+# risk process.exit() carries, and the inspection reads it as an assignment to a property of a primitive,
+# because a plain .mjs file has no Node typings for it to resolve `process` against. Scoped to the one
+# file: an assignment to a genuine primitive wrapper anywhere else must still fail the build.
+#
+# Generated output is not our code, and it is the one place a scan finds hundreds of problems we cannot fix.
+# `coverage/` is vitest's report (HTML plus istanbul's prettify.js and sorter.js: 286 HIGH problems on the
+# first run, all RegExpRedundantEscape and JSDuplicatedDeclaration in those two scripts), `reports/` is
+# Stryker's, `.stryker-tmp/` its sandbox. All three are gitignored, written by the gates this scan follows,
+# and rewritten on every run. `All` is scoped to those paths only: the coverage THRESHOLD is read from
+# coverage/lcov.info through --coverage-dir, which an exclusion does not touch.
+exclude:
+  - name: All
+    paths:
+      - coverage
+      - reports
+      - .stryker-tmp
+  - name: HardcodedPasswords
+    paths:
+      - semgrep/vendor
+  - name: JSPrimitiveTypeWrapperUsage
+    paths:
+      - scripts/coverage-audit.mjs
+
+#Execute shell command before Qodana execution (Applied in CI/CD pipeline)
+#bootstrap: sh ./prepare-qodana.sh
+
+#Install IDE plugins before Qodana execution (Applied in CI/CD pipeline)
+#plugins:
+#  - id: <plugin.id> #(plugin id can be found at https://plugins.jetbrains.com)

@@ -1,0 +1,10 @@
+# Every tracked source file under a declared source root that the coverage report does not account for, with the reason it can
+# never be there. The root is the directory of the `coverage.include` glob in vitest.config.mts (src/).
+#
+# `scripts/coverage-audit.mjs` runs after vitest inside `yarn test:cov` and fails when this list and reality disagree in EITHER
+# direction: a file the report does not account for and unnamed here is a file the 100% threshold said nothing about, and a name
+# here that is now covered is a stale line holding the hole open for the next file to carry that path.
+#
+# Exact paths only, never globs. A directory glob exempts whatever lands in that directory next, in silence, with the run still
+# green, which is the failure this file exists to close. One line per file is the cost, and it is the point: an untestable source
+# file becomes a visible decision.

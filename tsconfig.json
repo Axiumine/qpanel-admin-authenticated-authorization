@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "lib": ["ESNext"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "types": ["node"],
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "noPropertyAccessFromIndexSignature": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "forceConsistentCasingInFileNames": true,
+    // `@axiumine/koa-utils` ships types that import `mongoose` (its session types predate qPanel). Nothing here uses them and
+    // `mongoose` is not installed, so the declaration files are not checked: this service's own code still is, strictly.
+    "skipLibCheck": true
+  },
+  "include": ["src/**/*.mts", "test/**/*.mts", "scripts/**/*.mts", "*.mts"]
+}

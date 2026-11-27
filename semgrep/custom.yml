@@ -1,0 +1,75 @@
+# qPanel's own Semgrep rules for qpanel-admin-authenticated-authorization. The registry packs (p/typescript, p/secrets) are
+# vendored next to this file in vendor/, and the yarn scripts load the whole directory with `--config semgrep/`.
+#
+# This service is on the auth boundary: it reads the signed refresh cookie and mints the next session. The rules are about what
+# must never leave it: a token, a cookie, a key or a connection URL in a log line, in a GraphQL error or in an audit row, and
+# about where randomness may come from.
+rules:
+  - id: qpanel-no-log-credential
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Do not log a token, a cookie, a key, a password or a connection URL. The log line names what failed (`reportError` prints the class of the error), never a value. Print the NAME of a variable, never its value.
+    metadata:
+      category: security
+      confidence: MEDIUM
+    # metavariable-regex is anchored at the start of the matched text, hence the leading `.*`.
+    patterns:
+      - pattern-either:
+          - pattern: console.$M(..., $ARG, ...)
+          - patterns:
+              - pattern: $L.$M(..., $ARG, ...)
+              - metavariable-regex:
+                  metavariable: $L
+                  regex: (?i)^(logger|log)$
+      - metavariable-regex:
+          metavariable: $ARG
+          regex: (?i).*(database_url|connectionstring|password|passwd|secret|token|master_?key|keygrip|cookie|authorization|kek)
+
+  # What lands in an error message reaches the journal, Sentry and a GraphQL response. Errors this service throws carry fixed
+  # messages: the answer to a refused refresh is the same whichever check refused it.
+  - id: qpanel-no-credential-in-error
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Do not put a token, a cookie, a key or a connection URL in an error. What is in it reaches logs, Sentry and the response.
+    metadata:
+      category: security
+      confidence: MEDIUM
+    patterns:
+      - pattern-either:
+          - pattern: new $ERROR(..., $ARG, ...)
+          - pattern: new $ERROR(`...${$ARG}...`)
+      - metavariable-regex:
+          metavariable: $ERROR
+          regex: ^(Error|TypeError|RangeError|GraphQLError|ConfigError)$
+      - metavariable-regex:
+          metavariable: $ARG
+          regex: (?i)^(refreshToken|accessToken|token|cookie|cookies|authorization|keygrip|keys|kek|password|databaseUrl|connectionString|digest)$
+
+  # Tokens, ids and keys come from node:crypto. ESLint bans Math.random too; this is the second lock, for a scan that runs where
+  # ESLint does not.
+  - id: qpanel-no-math-random
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Math.random is not a source of secrets. Tokens, keys and ids come from node:crypto (randomBytes, randomUUID).
+    metadata:
+      category: security
+      confidence: HIGH
+    pattern: Math.random()
+
+  # Every Redis key of the session helpers is built by `createKeyspace` from the digest of the prefixed token, one command per key.
+  # A raw `access:<uuid>` or `refresh:<uuid>` key written by hand is a bug (qpanel-common README, Sessions).
+  - id: qpanel-no-raw-session-key
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Never build a session key by hand. Every key comes from createKeyspace (qpanel-common), which hashes the prefixed token: a raw token in a key name is a token in a Redis log.
+    metadata:
+      category: security
+      confidence: MEDIUM
+    paths:
+      include:
+        - src/
+    pattern-regex: '[''"`](access|refresh):\$\{'
