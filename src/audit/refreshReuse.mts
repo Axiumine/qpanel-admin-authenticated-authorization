@@ -39,7 +39,8 @@ export async function recordRefreshReuse(
       entityId: event.familyId,
       ip: isIP(origin.ip) === 0 ? null : origin.ip,
       userAgent: origin.userAgent?.slice(0, MAX_USER_AGENT_LENGTH) ?? null,
-      detail: JSON.stringify(event.adminId === undefined ? {} : { adminId: event.adminId })
+      // JSON.stringify leaves out a key whose value is undefined, so an event without an admin id stores `{}`.
+      detail: JSON.stringify({ adminId: event.adminId })
     })
     .execute()
 }

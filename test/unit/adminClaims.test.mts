@@ -46,6 +46,18 @@ describe('createReadClaims', () => {
     expect((error as RefreshRefusedError).reason).toBe('missing')
   })
 
+  it.each([
+    ['12', 12],
+    ['123', 123],
+    ['1234', 1234],
+    ['0001', 1]
+  ])('asks the database for the id %j, up to four digits', async (adminId, id) => {
+    const { db, calls } = fakeDb({ email: 'admin@example.test' })
+
+    await expect(createReadClaims(db)(adminId)).resolves.toEqual({ email: 'admin@example.test' })
+    expect(calls).toContainEqual(['where', 'id', '=', id])
+  })
+
   it.each(['abc', '', '1.5', 'NaN', 'Infinity', '-1', ' 1', '1 ', '1\n', '12345', '9007199254740993'])(
     'refuses the id %j as malformed, without asking the database',
     async (adminId) => {

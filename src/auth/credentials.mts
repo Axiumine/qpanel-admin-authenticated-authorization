@@ -26,7 +26,8 @@ export function readRefreshToken(ctx: CookieRequest, keys: Keygrip): string {
  * `access:<uuid>` out of `Authorization: Bearer access:<uuid>`, or `undefined` for a missing header and for anything that is
  * not exactly that. ⚠️ Strict on purpose: the value is hashed into a key that the rotation then deletes, so a header that
  * is not an access token must never name a key (`Bearer refresh:<uuid>` would retire somebody's refresh session).
+ * `String(undefined)` is `'undefined'`, which no pattern here matches: no branch for a missing header, so no mutant to tell apart.
  */
 export function readPresentedAccessToken(authorization: string | undefined): string | undefined {
-  return /^Bearer (access:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.exec(authorization ?? '')?.[1]
+  return /^Bearer (access:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.exec(String(authorization))?.[1]
 }
