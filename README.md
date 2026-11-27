@@ -1,2 +1,162 @@
 # qpanel-admin-authenticated-authorization
-qPanel service: admin refresh-token lifecycle
+
+qPanel's refresh service (port **4142**): it trades the signed refresh cookie for a new access token and a new refresh cookie, and
+nothing else. Koa 3 and Apollo Server 5, one GraphQL endpoint, POST only.
+
+Read the workspace [`../../CLAUDE.md`](../../CLAUDE.md) first, then [`CLAUDE.md`](./CLAUDE.md) here for the traps of this repo.
+The reference is the blueprint's `marketplace-dev-admin-authenticated-authorization`; the session rules live in the published
+`@thedoctorweb_agency/qpanel-common` (its README, §Sessions).
+
+## What it does
+
+| | |
+|---|---|
+| Endpoint | `POST /admin-authenticated-authorization` (any other method answers 405 with `Allow: POST`) |
+| Health | `GET /health`: `200 {"status":"OK","timestamp":…}` when Redis and PostgreSQL answer, `503 {"status":"UNAVAILABLE",…}` and nothing about why otherwise |
+| Mutation | `refresh: RefreshType!`, where `RefreshType` is `{ status: Boolean!, accessToken: String! }` |
+| Query | `ping: String!` (answers `pong`; GraphQL needs one query) |
+| Client | the SPA, through nginx (Phase 11); `Secure` is added to the cookie there |
+
+```graphql
+mutation {
+  refresh {
+    status
+    accessToken
+  }
+}
+```
+
+The call carries the refresh cookie (`refresh_token` and `refresh_token.sig`) and, when the SPA has one, `Authorization: Bearer
+access:<uuid>`. A page reload has no access token: that is the ordinary case, and the pair is rotated all the same.
+
+### The cookie and the rotation
+
+- **The cookie** is read by `@axiumine/koa-utils` (`verifySignedRefreshToken`) and verified against **every** key of the Keygrip
+  set, newest first, so a cookie signed before a key rotation still verifies. The set is read from Redis at boot and unwrapped with
+  `KEYGRIP_KEK`; a service that cannot read it does not start.
+- **The new cookie** is `refresh_token=<uuid>` plus its signature, set by `ctx.cookies` with the app's keys: `httpOnly`,
+  `SameSite=Strict`, `Secure` off (nginx adds it), no `path` override, `maxAge` of 90 days. That is only the browser's ceiling: the
+  session itself ends at its cap.
+- **The rotation is one-shot**: the old refresh token is tombstoned and deleted, the new pair is filed into the same session
+  family. The presented access token and the access token recorded with the session are both retired.
+- **Grace window of 10 s**: a second request with the token just consumed is the loser of a multi-tab race. It gets 409
+  (`REFRESH_RACE_RETRY`) and is told to retry with the cookie the winner set. Nothing is revoked.
+- **Reuse detection**: the same token after the window is a replay. The whole session family is revoked (every access and refresh
+  key of the lineage), the caller gets the answer an expired token gets, and an `audit_event` is written (below).
+- **The cap is absolute**: 1 day, or 30 days with "remember me", measured from the first login (`originalLogin`) and carried through
+  every rotation. Refreshing never extends it, and a session past it is refused and its family revoked.
+- **Rate limits**: 20 attempts per token per minute (`refreshToken`), and 20 pairs minted per session family per hour
+  (`refreshFamily`). Both are qpanel-common's.
+- **The claims** (the email in the access hash) are re-read from the `admin` row on every refresh, so a stale email cannot survive a
+  refresh and a session whose account is gone cannot be renewed.
+
+All of it is qpanel-common's (`resolveRefreshSession`, `rotateSession`); this service wires it to HTTP and never re-implements it.
+Nothing here builds a Redis key, and no command takes more than one key (a cluster answers `CROSSSLOT` otherwise).
+
+### Answers
+
+The client acts on the HTTP status, which rides in `extensions.http.status`. The answer never says which check failed.
+
+| Status | When | What the SPA does |
+|---|---|---|
+| 200 | rotated | stores `accessToken` in memory |
+| 409 | `REFRESH_RACE_RETRY`: another request is rotating this token | sends the request again with the cookie it just got |
+| 412, 499, 401 | no cookie, an incomplete pair, a signature no key made | ends the session |
+| 498 | no live session behind the token: expired, revoked, replayed, past its cap, malformed, or its account is gone | ends the session |
+| 429 | a rate limit | backs off |
+| 500 | anything unexpected: reported, never quoted | shows a generic error |
+
+All four reasons of a refused token answer the same 498, byte for byte, so a replayer learns nothing from the response.
+
+### The audit event
+
+A replay writes one row, as the app role (`INSERT` only: the table is append-only for it):
+
+| Column | Value |
+|---|---|
+| `action` | `refresh_reuse_detected` |
+| `entity_type` | `session_family` |
+| `entity_id` | the family id, a random UUID that names a set of sessions and grants nothing |
+| `ip` | the client address, only when it parses as one |
+| `user_agent` | the request's, cut to 512 characters |
+| `detail` | `{"adminId":"1"}` |
+
+No token, no digest and no key goes in the row. Ordinary refreshes are not audited. A failed write is reported and never changes
+the answer: the lineage is already revoked.
+
+## Environment
+
+The names are fixed by `@axiumine/koa-utils`' Redis client and by qpanel-common. `env.example` is the committed template for `.env`;
+the Redis, `KEYGRIP_KEK` and database variables come from the workspace's `.env.shared` (loaded by `envrc`, and read again by the
+service itself when it is started by hand: values already exported win). Print key names only: `grep -oE '^[A-Za-z_0-9]+' .env`.
+
+| Variable | Where | Meaning |
+|---|---|---|
+| `PORT` | `.env` | `4142`; `0` asks the system for a free port |
+| `NODE_ENV` | `.env` | `production` turns introspection off |
+| `TRUST_PROXY` | `.env` | optional, `1` reads the client address from `X-Forwarded-For`: only behind nginx |
+| `DSN` | `.env` | optional Sentry DSN of this service; empty leaves error reporting off |
+| `REDIS_IS_CLUSTER`, `REDIS_DB1..3_HOST` / `_PORT`, `REDIS_USERNAME`, `REDIS_PASSWORD` | `.env.shared` | the Redis cluster; `REDIS_IS_CLUSTER` must be `1` |
+| `REDIS_KEY` | `.env.shared` | `qpanel_<env>:`, the namespace; validated by `createKeyspace` |
+| `KEYGRIP_KEK` | `.env.shared` | base64 of 32 bytes; unwraps the cookie-signing keys |
+| `DATABASE_URL` | `.env.shared` | the **app** role of the environment (`qpanel_<env>_app`), never a migrator |
+| `DATABASE_URL_TEST` | `.env.shared` | tests only: `qpanel_test_app` on `qpanel_test` |
+| `QODANA_TOKEN` | `.env` | the Qodana gate of the hooks; one project per repo |
+
+PostgreSQL is needed for two things only: the `audit_event` insert and the `admin` read for the claims. Everything else is Redis.
+The service refuses to boot when a variable is missing (all of them are named at once, never a value), when `REDIS_KEY` names no
+environment, when `KEYGRIP_KEK` is not 32 bytes, when the Keygrip record is not in Redis (nobody seeded the namespace, or the KEK is
+not the one that wrapped it), or when PostgreSQL does not answer.
+
+## Run
+
+Needs Node 26.13.1, Yarn 4 (`corepack enable`), the environment's Redis user and PostgreSQL roles, and a seeded Keygrip record
+(`qpanel-db-setup`'s `keygrip` command).
+
+```bash
+yarn install              # also arms the git hooks (the postinstall script sets core.hooksPath)
+cp env.example .env       # then fill in what it names (never commit it)
+yarn dev                  # node --watch, with Sentry's instrumentation loaded first
+yarn start                # node src/main.mts: Node runs the TypeScript directly, there is no build
+```
+
+`SIGTERM` and `SIGINT` stop accepting requests, let the ones in flight finish, close PostgreSQL and Redis and exit 0; a failure on
+the way exits 1. A failed boot exits 1.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `src/main.mts`, `src/instrument.mts` | the process entry points: wiring only, exempt from coverage and mutation |
+| `src/start.mts` | boots the service: config, Redis, the Keygrip record, PostgreSQL, the server; returns `{ port, stop }` |
+| `src/server.mts` | the Koa app, `/health`, the POST-only endpoint, Apollo with `csrfPrevention`, the error handler |
+| `src/graphql/` | the schema, the `refresh` resolver, the error mapping |
+| `src/auth/` | the cookie reader and the claims read |
+| `src/audit/` | the `refresh_reuse_detected` row |
+| `src/config.mts`, `src/env.mts`, `src/loadEnv.mts` | the environment |
+| `src/report.mts`, `src/sentryOptions.mts`, `src/processHandlers.mts` | error reporting and the process's handlers |
+| `ci/` | the PostgreSQL side of a CI job (see below) |
+
+## Tests and gates
+
+`yarn test:cov` runs the whole suite and the file-count audit: **100% on all four metrics**. Never lower a threshold. `yarn
+test:mutation` (Stryker, break at 100) is run by `pre-push` and CI, never by hand.
+
+- `test/unit/` runs with stand-ins: the error mapping, the resolver over a mocked `qpanel-common` lifecycle, the HTTP surface over a
+  listening server, `start()` over a fake Redis and a recording database.
+- `test/integration/` is the main event: the real session helpers on the real Redis cluster as `qpanel_dev`, under
+  `qpanel_dev:test:<run id>:` (the helper refuses any other user and deletes only the keys it saw), and the audit write on the
+  real `qpanel_test` database as `qpanel_test_app`. Sessions are created the way login creates them (`createSession`); the login
+  service is not involved and the `admin` row is never written. The audit rows the tests write stay: the app role cannot delete
+  them, and each test uses a family id of its own.
+
+Hooks: `.githooks/` (secret guard, lint, types, coverage, Qodana, semgrep, trivy, mutation). CI: `.github/workflows/gates.yml` on
+the self-hosted runners.
+
+### CI and the schema it needs
+
+The runner cannot reach the private `qpanel-db-setup` repository, so it cannot run that repository's `sql/bootstrap.sql` and
+migrations. `ci/bootstrap.sql` and `ci/schema.sql` rebuild by hand what this service touches: the two test roles, the database, the
+`qpanel` schema, and the tables `admin` and `audit_event` with the append-only privileges. `test/integration/auditSchema.test.mts`
+asserts what the service relies on and runs against the real migrated database on the workstation too, so a drift fails there first.
+When a migration changes either table, change `ci/schema.sql` in the same piece of work.

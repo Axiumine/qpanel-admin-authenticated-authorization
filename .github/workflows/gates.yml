@@ -19,18 +19,25 @@
 #
 #   Qodana    — needs a JetBrains Cloud token this repository does not hold. It stays
 #               a local-only gate; the hook is still the only place it runs.
-#   contract  — `yarn test:contract`, declared by qpanel-common alone. It is hook-only
-#               because this file is byte-identical across the packages that share it.
+#   contract  — `yarn test:contract`, declared by qpanel-common alone. It stays hook-only:
+#               this workflow does not run it.
 #
-# ⚠️ And one gate runs here in a weaker form in a package whose integration suite needs
-# a datastore. In the four services `yarn test:cov` runs two vitest projects, and the
-# `integration` one boots the real server against PostgreSQL and the Redis cluster, which
-# a runner does not have in this workflow. A package that cannot measure coverage on a
-# runner declares the hermetic subset as `test:unit`, this job runs that instead, and the
-# 100%-on-four-metrics coverage gate stays local, where the datastores are. Everywhere else
-# `yarn test:cov` runs in full. A package whose mutants cannot all be killed without a
-# datastore declares `test:mutation:ci` — the same config with the datastore-only patterns
-# dropped — and that is what runs here.
+# ⚠️ This copy is NOT byte-identical to the other packages' one: this service's integration suite (`test/integration/`, part of
+# `yarn test:cov` and `yarn test:mutation`) boots the real server against PostgreSQL and a Redis CLUSTER, as the roles the
+# workstation tests use (`qpanel_test_app`, `qpanel_dev`). So the job starts two throwaway datastores before the gates and removes
+# the cluster after them: PostgreSQL 18.7 as a `services:` container, and a three-master Redis 8.10.3 cluster of `docker run`
+# containers. The images are pinned by digest and the Redis steps are qpanel-common's, which are qpanel-db-setup's, and the ACL rules
+# are those of its `redis/bootstrap-acl.sh`: keep them in step by hand. Docker is allowed in CI for exactly this (throwaway test
+# datastores). Every password below is a throwaway one, made up for datastores that exist for the length of this job.
+#
+# ⚠️ The PostgreSQL side is `ci/bootstrap.sql` and `ci/schema.sql`, made by hand, and not qpanel-db-setup's `sql/bootstrap.sql` and
+# migrations: that repository is private and the runner does not check it out. They create the two roles, the database, the `qpanel`
+# schema and the two tables this service touches (`admin`, `audit_event`). `test/integration/auditSchema.test.mts` asserts what the
+# service relies on, and it runs on the workstation against the real migrated database as well, so a drift between the copy and the
+# migrations fails there first.
+#
+# ⚠️ Coverage runs in full here: the datastores are what `yarn test:cov` needs, so the package declares no `test:unit` and no
+# `test:mutation:ci`, and neither weaker gate below ever runs.
 #
 # Pre-scaffold: a package repo with no package.json yet has nothing to install or run. The
 # job says so, skips every step after it, and passes. The moment package.json exists every
@@ -56,6 +63,28 @@ jobs:
     # local pre-push figures come from. This stays a cap and not a removal: a hung job still
     # dies, it does not run for six hours.
     timeout-minutes: 120
+    env:
+      # Throwaway values for datastores that live and die with this job. They are not secrets and are never used anywhere else.
+      CI_PG_SUPERUSER_PASSWORD: throwaway-postgres-superuser
+      CI_MIGRATOR_PASSWORD: throwaway-migrator-password
+      CI_APP_PASSWORD: throwaway-app-password
+      CI_REDIS_PASSWORD: throwaway-redis-admin-password
+      CI_REDIS_USER_PASSWORD: throwaway-redis-dev-user-password
+    services:
+      postgres:
+        # PostgreSQL 18, as on the owner's servers (18.7 today).
+        image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        env:
+          POSTGRES_PASSWORD: throwaway-postgres-superuser
+        # A container port with no host port publishes to a random free one, so two jobs on one runner host never collide. It is
+        # read back as job.services.postgres.ports['5432'].
+        ports:
+          - 5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -105,6 +134,140 @@ jobs:
       - name: Install dependencies
         if: steps.scaffold.outputs.present == 'true'
         run: yarn install --immutable
+
+      # ---------------------------------------------------------------------------------------
+      # PostgreSQL: ci/bootstrap.sql as the superuser, then ci/schema.sql as the migrator.
+      #
+      # Through `docker exec -i <container> psql … -f -` with the file on stdin: the runner host may have no psql, and the
+      # container's own client is the matching version anyway. Both connect over the container's local socket. The passwords come
+      # from the job env as references, so they never sit on a line of their own in this file.
+      # ---------------------------------------------------------------------------------------
+      - name: Bootstrap PostgreSQL (ci/bootstrap.sql)
+        if: steps.scaffold.outputs.present == 'true'
+        run: >-
+          docker exec -i ${{ job.services.postgres.id }}
+          psql -U postgres -v ON_ERROR_STOP=1
+          -v migrator_password="$CI_MIGRATOR_PASSWORD" -v app_password="$CI_APP_PASSWORD"
+          -f - < ci/bootstrap.sql
+
+      - name: Create the two tables this service touches (ci/schema.sql)
+        if: steps.scaffold.outputs.present == 'true'
+        run: >-
+          docker exec -i ${{ job.services.postgres.id }}
+          psql -U qpanel_test_migrator -d qpanel_test -v ON_ERROR_STOP=1
+          -f - < ci/schema.sql
+
+      # The app role's URL of the throwaway PostgreSQL, for every step below: the integration tests and Stryker read it from the
+      # environment. The password is the job's own throwaway one, and the published port is only known here.
+      - name: Point the tests at the throwaway PostgreSQL
+        if: steps.scaffold.outputs.present == 'true'
+        env:
+          PG_PORT: ${{ job.services.postgres.ports['5432'] }}
+        run: |
+          echo "DATABASE_URL_TEST=postgresql://qpanel_test_app:${CI_APP_PASSWORD}@127.0.0.1:${PG_PORT}/qpanel_test?sslmode=disable" >> "$GITHUB_ENV"
+
+      # ---------------------------------------------------------------------------------------
+      # Redis: a three-master cluster for test/integration/, then the qpanel_dev user the tests connect as.
+      #
+      # `--network host`, because a cluster node announces the address it was reached on and every
+      # client here is on the same host. The ports come from the run id, so concurrent jobs on one
+      # runner host do not collide: node ports BASE+1..3, and the cluster bus is the node port plus
+      # 10000, which keeps every port below the ephemeral range.
+      # ---------------------------------------------------------------------------------------
+      - name: Start a three-master Redis cluster
+        if: steps.scaffold.outputs.present == 'true'
+        run: |
+          set -euo pipefail
+          image='redis:8.10.3@sha256:91cc9227bca4d2f717b1ad33d2ebba8127c16b0c2ca731dd9e6010d7629227a5'
+          prefix="qpanel-ci-redis-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          base=$((12000 + (GITHUB_RUN_ID % 1000) * 10))
+          {
+            echo "REDIS_CI_IMAGE=$image"
+            echo "REDIS_CI_PREFIX=$prefix"
+            echo "REDIS_CI_BASE=$base"
+          } >> "$GITHUB_ENV"
+
+          for i in 1 2 3; do
+            docker run -d --name "$prefix-$i" --network host "$image" sh -c '
+              printf "%s\n" "port $0" "bind 127.0.0.1" "protected-mode no" "cluster-enabled yes" \
+                "cluster-config-file /data/nodes.conf" "cluster-node-timeout 5000" \
+                "appendonly no" "save \"\"" "requirepass $1" "masterauth $1" > /tmp/redis.conf
+              exec redis-server /tmp/redis.conf
+            ' "$((base + i))" "$CI_REDIS_PASSWORD" > /dev/null
+          done
+
+          for i in 1 2 3; do
+            for attempt in $(seq 1 30); do
+              if docker exec -e REDISCLI_AUTH="$CI_REDIS_PASSWORD" "$prefix-$i" redis-cli -p "$((base + i))" ping 2> /dev/null | grep -qx PONG; then
+                break
+              fi
+              if [ "$attempt" = 30 ]; then
+                echo "node $i never answered" >&2
+                docker logs "$prefix-$i" >&2 || true
+                exit 1
+              fi
+              sleep 1
+            done
+          done
+
+          docker run --rm --network host -e REDISCLI_AUTH="$CI_REDIS_PASSWORD" "$image" \
+            redis-cli --cluster create "127.0.0.1:$((base + 1))" "127.0.0.1:$((base + 2))" "127.0.0.1:$((base + 3))" \
+            --cluster-replicas 0 --cluster-yes
+
+          for attempt in $(seq 1 30); do
+            if docker exec -e REDISCLI_AUTH="$CI_REDIS_PASSWORD" "$prefix-1" redis-cli -p "$((base + 1))" cluster info | grep -q 'cluster_state:ok'; then
+              break
+            fi
+            if [ "$attempt" = 30 ]; then
+              echo 'the cluster never reached cluster_state:ok' >&2
+              exit 1
+            fi
+            sleep 1
+          done
+
+      # The same rules as qpanel-db-setup's redis/bootstrap-acl.sh (docs/redis.md explains each one), set on every node: ACLs
+      # are per node. The clients run inside the Redis image because the runner host may lack redis-cli. The check after
+      # it is the script's own DRYRUN: the prefix is allowed, another key is refused, and so is SCAN, which the tests'
+      # cleanup must never need. The variables the tests read are exported last, and they name the user and nothing else.
+      - name: Create the qpanel_dev ACL user and point the tests at the cluster
+        if: steps.scaffold.outputs.present == 'true'
+        run: |
+          set -euo pipefail
+          admin() {
+            docker run --rm --network host -e REDISCLI_AUTH="$CI_REDIS_PASSWORD" "$REDIS_CI_IMAGE" \
+              redis-cli -p "$1" --no-auth-warning "${@:2}" 2>&1
+          }
+          for i in 1 2 3; do
+            port=$((REDIS_CI_BASE + i))
+            out="$(admin "$port" ACL SETUSER qpanel_dev reset on ">$CI_REDIS_USER_PASSWORD" '~qpanel_dev:*' resetchannels '&qpanel_dev:*' \
+              +@connection +@transaction +@keyspace +@string +@hash +@list +@set +@sortedset \
+              +@stream +@bitmap +@hyperloglog +@geo +@pubsub +@scripting \
+              -@admin -@dangerous \
+              -scan -randomkey -pubsub -function -fcall -fcall_ro \
+              '-script|flush' '-script|kill' '-script|debug' \
+              '+cluster|slots' '+cluster|shards' '+cluster|info')"
+            if [ "$out" != OK ]; then
+              echo "node $i: ACL SETUSER failed: $out" >&2
+              exit 1
+            fi
+            allowed="$(admin "$port" ACL DRYRUN qpanel_dev SET qpanel_dev:test:ci-check 1)"
+            hash_ttl="$(admin "$port" ACL DRYRUN qpanel_dev HEXPIRE qpanel_dev:test:ci-check 10 FIELDS 1 f)"
+            other="$(admin "$port" ACL DRYRUN qpanel_dev GET not-qpanel)"
+            scan="$(admin "$port" ACL DRYRUN qpanel_dev SCAN 0)"
+            if [ "$allowed" != OK ] || [ "$hash_ttl" != OK ] || [ "$other" = OK ] || [ "$scan" = OK ]; then
+              echo "node $i: unexpected DRYRUN result (prefix allowed: '$allowed', HEXPIRE: '$hash_ttl', other key: '$other', SCAN: '$scan')" >&2
+              exit 1
+            fi
+          done
+          {
+            echo 'REDIS_IS_CLUSTER=1'
+            echo 'REDIS_USERNAME=qpanel_dev'
+            echo "REDIS_PASSWORD=$CI_REDIS_USER_PASSWORD"
+            for i in 1 2 3; do
+              echo "REDIS_DB${i}_HOST=127.0.0.1"
+              echo "REDIS_DB${i}_PORT=$((REDIS_CI_BASE + i))"
+            done
+          } >> "$GITHUB_ENV"
 
       # Not every package declares every script, and a package may not have decided its
       # toolchain yet (qpanel-db-setup). Reading package.json keeps this file byte-identical
@@ -195,3 +358,11 @@ jobs:
       - name: Gate 6 - mutation score 100 on the hermetic subset (yarn test:mutation:ci)
         if: steps.scripts.outputs.mutation == 'ci'
         run: yarn test:mutation:ci
+
+      # The cluster is thrown away whatever happened above, cancelled and failed runs included.
+      - name: Remove the Redis cluster
+        if: always()
+        run: |
+          if [ -n "${REDIS_CI_PREFIX:-}" ]; then
+            docker ps -aq --filter "name=${REDIS_CI_PREFIX}-" | xargs -r docker rm -f > /dev/null
+          fi
