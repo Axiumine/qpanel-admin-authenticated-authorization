@@ -63,5 +63,8 @@
     "typescript": "^6",
     "vite": "^8",
     "vitest": "^5"
+  },
+  "resolutions": {
+    "@graphql-tools/utils@npm:^10.9.1 || ^11.0.0 || >=12.0.0 <12.0.2": "npm:^12.1.0"
   }
 }

@@ -73,6 +73,9 @@ import of both entry points, and `test/support/setupEnv.mts` loads the same file
   the mutation gate. Lead the row with a short label.
 - **A Semgrep rule that looks like a vendor key**: a test value of the shape `key-` plus 32 hex characters is read as a Mailgun key.
   Test key material is an obvious made-up sentence.
+- **`package.json` has one `resolutions` entry**: Apollo Server 5.5.2 declares `@graphql-tools/utils` as `>=12.0.0 <12.0.2`, a range that
+  excludes the release fixing CVE-2026-114604 (a HIGH, which blocks `pre-push`'s trivy gate). The entry points that one range at
+  `^12.1.0`, which the rest of the tree already uses. Drop it when an Apollo release lifts its cap.
 - **`ci/schema.sql` is a hand copy** of two migrations of a repo the runner cannot reach. Change it in the same piece of work as the
   migration (README, §CI).
 - **The Qodana gate needs `QODANA_TOKEN` in this repo's `.env`** (see `env.example`). Without it `pre-commit` and `pre-push` block;
