@@ -1,0 +1,69 @@
+# Dependabot — keeps the pinned GitHub Actions and the npm toolchain current, and nothing more.
+#
+# ⚠️ READ THIS BEFORE MERGING ANY DEPENDABOT PULL REQUEST — GREEN IS NOT ENOUGH.
+# qPanel has no pull-request workflow: a Dependabot pull request is the one the owner sees, and
+# the owner approves it by hand. Six of the seven pre-push gates run on the pull request itself,
+# in .github/workflows/gates.yml: semgrep, trivy, lint:check, typecheck, the test suite and
+# mutation. The others do not run there: Qodana needs a JetBrains Cloud token this workspace keeps
+# out of CI, and where a package's integration suite needs PostgreSQL and the Redis cluster, CI runs
+# the hermetic `yarn test:unit` subset instead of the 100%-on-four-metrics coverage measurement.
+#
+# The procedure is therefore not optional: fetch the branch, check it out, `yarn install`, and
+# let pre-commit and pre-push run for real. Merge only after they pass. The hooks are the
+# authoritative layer; the green check is the second one.
+#
+# ⚠️ Dependabot runs on GitHub's own infrastructure unless the organisation setting moves it to
+# the self-hosted runners. qPanel needs that setting: no npm token lives on GitHub, ever, so
+# Dependabot can only resolve what npmjs.org serves publicly, and
+# @thedoctorweb_agency/qpanel-common — a private package — is not one of those. It is `ignore`d
+# below for that reason, and for the one in the comment next to it.
+#
+# ⚠️ YAML forbids tabs.
+version: 2
+updates:
+  - package-ecosystem: 'npm'
+    directories: ['/', '/.github/tools']
+    schedule:
+      interval: 'weekly'
+      day: 'saturday'
+      time: '03:00'
+      timezone: 'Etc/UTC'
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: 'chore'
+      include: 'scope'
+    labels:
+      - 'dependencies'
+    groups:
+      # One PR for the whole toolchain rather than fifteen: a grouped bump is one local
+      # verification run instead of fifteen.
+      dev-toolchain:
+        dependency-type: 'development'
+        update-types:
+          - 'minor'
+          - 'patch'
+    ignore:
+      # ⚠️ Never auto-bumped. Moving a consumer's range onto a new
+      # @thedoctorweb_agency/qpanel-common is the last step of a release of that package, and it
+      # is deliberately hand-driven: the release cuts the version (bump, changelog, tag, staged
+      # publish, owner approval), then each consumer moves. A bot PR arriving out of that order
+      # would land the range move before — or instead of — the release it belongs to.
+      - dependency-name: '@thedoctorweb_agency/qpanel-common'
+
+  - package-ecosystem: 'github-actions'
+    directory: '/'
+    schedule:
+      interval: 'weekly'
+      day: 'saturday'
+      time: '03:30'
+      timezone: 'Etc/UTC'
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: 'ci'
+      include: 'scope'
+    labels:
+      - 'dependencies'
+    groups:
+      actions:
+        patterns:
+          - '*'

@@ -17,3 +17,13 @@ reports/
 .npmrc
 *.pem
 *.key
+
+# Gate output: Semgrep's SARIF (yarn semgrep:ci), Qodana's results (written by .githooks/*), and core
+# dumps. Coverage, Stryker's reports and its sandbox are ignored above. Qodana's JS language service
+# aborts on its heap cap inside the scan container and, while the host's core_pattern is relative, the
+# kernel drops a ~1 GB `core.<pid>` in the repo root — untracked, unignored, and large enough to take
+# `prettier --check .` down with it. qodana.sh sweeps them after every scan; this is the second lock.
+semgrep.sarif
+.qodana/
+core
+core.*

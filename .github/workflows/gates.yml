@@ -1,0 +1,197 @@
+# The gates of this package, run on GitHub — the second caller of the gates the
+# .githooks/ hooks run locally: the same commands, on a second machine.
+#
+# ⚠️ Every job of every workflow runs on the owner's self-hosted runners and never on a
+# GitHub-hosted image: `runs-on: [self-hosted, Linux, X64]`. The runners never use the
+# LAN: they install straight from npmjs.org, and the read-only npm token that lets
+# Yarn fetch the private @thedoctorweb_agency/qpanel-* packages lives in the runner user's
+# home Yarn config, on the runner host. Nothing about it is in this file, and this file
+# references no secret.
+#
+# ⚠️ The job id and name `gates` must not be renamed: a branch protection rule, the day
+# the plan allows one, refers to it by that exact string.
+#
+# ⚠️ YAML forbids tabs.
+#
+# ⚠️ Every `uses:` is pinned to a commit SHA, not a tag: a tag is mutable.
+#
+# Six of the pre-push gates run here, in the hook's own order. The ones that do not:
+#
+#   Qodana    — needs a JetBrains Cloud token this repository does not hold. It stays
+#               a local-only gate; the hook is still the only place it runs.
+#   contract  — `yarn test:contract`, declared by qpanel-common alone. It is hook-only
+#               because this file is byte-identical across the packages that share it.
+#
+# ⚠️ And one gate runs here in a weaker form in a package whose integration suite needs
+# a datastore. In the four services `yarn test:cov` runs two vitest projects, and the
+# `integration` one boots the real server against PostgreSQL and the Redis cluster, which
+# a runner does not have in this workflow. A package that cannot measure coverage on a
+# runner declares the hermetic subset as `test:unit`, this job runs that instead, and the
+# 100%-on-four-metrics coverage gate stays local, where the datastores are. Everywhere else
+# `yarn test:cov` runs in full. A package whose mutants cannot all be killed without a
+# datastore declares `test:mutation:ci` — the same config with the datastore-only patterns
+# dropped — and that is what runs here.
+#
+# Pre-scaffold: a package repo with no package.json yet has nothing to install or run. The
+# job says so, skips every step after it, and passes. The moment package.json exists every
+# gate it declares is mandatory.
+name: Gates
+
+on:
+  push:
+    branches: ['main']
+  pull_request:
+    branches: ['main']
+
+permissions:
+  contents: read
+
+jobs:
+  gates:
+    name: gates
+    runs-on: [self-hosted, Linux, X64]
+    # ⚠️ 120: an exceeded `timeout-minutes` reports as `cancelled`, never as `failure`, which
+    # reads like somebody pressed a button rather than like a budget running out. Mutation is the
+    # slow gate, and a runner can be several times slower at Stryker than the workstation the
+    # local pre-push figures come from. This stays a cap and not a removal: a hung job still
+    # dies, it does not run for six hours.
+    timeout-minutes: 120
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Is there a package yet
+        id: scaffold
+        run: |
+          if [ -f package.json ]; then
+            echo 'present=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'present=false' >> "$GITHUB_OUTPUT"
+            echo '::notice title=Pre-scaffold::No package.json yet, so there is nothing to install or gate. The steps below start once it exists.'
+          fi
+
+      - name: Set up node
+        if: steps.scaffold.outputs.present == 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      # ⚠️ No `cache: yarn`, deliberately. This workflow runs on pull requests from
+      # anywhere, and a dependency cache is state one pull request writes and the next
+      # reads — the one input to a security gate that a contributor could choose.
+      # A cold install costs well under a minute; the gates below cost minutes.
+
+      # packageManager pins yarn 4.18.1 in every package.json; corepack is what
+      # honours it, so the runner uses the same yarn the hooks do. Node 25 stopped
+      # bundling corepack, so it comes from .github/tools, pinned by version and
+      # integrity in that package-lock.json and installed with `npm ci` outside the
+      # checkout. `npm ci` is what keeps the download pinned: a bare
+      # `npm install -g corepack` is an unpinned one.
+      - name: Install corepack
+        if: steps.scaffold.outputs.present == 'true'
+        run: |
+          cp .github/tools/package.json .github/tools/package-lock.json "$RUNNER_TEMP/"
+          npm ci --prefix "$RUNNER_TEMP" --ignore-scripts --no-audit --no-fund
+          mkdir -p "$RUNNER_TEMP/bin"
+          "$RUNNER_TEMP/node_modules/.bin/corepack" enable --install-directory "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      # --immutable is the point: an install that may rewrite yarn.lock proves
+      # nothing about the lockfile under review. A Yarn 4 lockfile carries no
+      # registry URL, so nothing needs rewriting out of it and this resolves from
+      # npmjs.org with the runner's own read-only token for the private scope.
+      - name: Install dependencies
+        if: steps.scaffold.outputs.present == 'true'
+        run: yarn install --immutable
+
+      # Not every package declares every script, and a package may not have decided its
+      # toolchain yet (qpanel-db-setup). Reading package.json keeps this file byte-identical
+      # across the packages that share it instead of forking it per repository, and it is the
+      # same reading the pre-commit and pre-push hooks do for a gate that is optional.
+      - name: Which gates does this package declare
+        id: scripts
+        if: steps.scaffold.outputs.present == 'true'
+        run: |
+          # process.stdout.write, not `node -p`: -p colours a boolean when FORCE_COLOR is set, and the
+          # comparison below would then read every declared script as absent.
+          has() { node -e "process.stdout.write(String(Boolean((require('./package.json').scripts || {})['$1'])))"; }
+          # A package that cannot measure coverage on a runner declares the hermetic subset
+          # as `test:unit`, and that declaration is what is read here — not a list of service
+          # names, and not a grep of the vitest config.
+          if [ "$(has test:unit)" = true ]; then
+            coverage=unit
+          else
+            coverage=full
+          fi
+          # The mutation gate has the same shape. A package whose mutants cannot all be killed
+          # without a datastore declares `test:mutation:ci`, and that is what runs.
+          if [ "$(has test:mutation:ci)" = true ]; then
+            mutation=ci
+          elif [ "$(has test:mutation)" = true ]; then
+            mutation=full
+          else
+            mutation=none
+          fi
+          {
+            echo "lint=$(has lint:check)"
+            echo "typecheck=$(has typecheck)"
+            echo "mutation=$mutation"
+            echo "coverage=$coverage"
+          } >> "$GITHUB_OUTPUT"
+
+      # Native semgrep, as in the hook. The rules are vendored under semgrep/, and the two
+      # variables keep the run offline: nothing else would stop the binary from phoning home.
+      - name: Gate 1 - SAST (yarn semgrep:ci)
+        if: steps.scaffold.outputs.present == 'true'
+        env:
+          SEMGREP_SEND_METRICS: 'off'
+          SEMGREP_ENABLE_VERSION_CHECK: '0'
+        run: yarn semgrep:ci
+
+      # The hook's trivy invocation, flag for flag, with the native binary the runner host
+      # carries. --skip-dirs .stryker-tmp is load-bearing there and harmless here.
+      - name: Gate 2 - dependency advisories (trivy)
+        if: steps.scaffold.outputs.present == 'true'
+        run: |
+          trivy fs \
+            --db-repository ghcr.io/aquasecurity/trivy-db:2 \
+            --scanners vuln \
+            --skip-dirs node_modules \
+            --skip-dirs .stryker-tmp \
+            --skip-dirs .qodana \
+            --severity HIGH,CRITICAL \
+            --exit-code 1 \
+            --skip-version-check \
+            .
+
+      - name: Gate 3 - lint and formatting (yarn lint:check)
+        if: steps.scripts.outputs.lint == 'true'
+        run: yarn lint:check
+
+      - name: Gate 4 - types (yarn typecheck)
+        if: steps.scripts.outputs.typecheck == 'true'
+        run: yarn typecheck
+
+      - name: Gate 5 - coverage, 100% on every metric (yarn test:cov)
+        if: steps.scripts.outputs.coverage == 'full'
+        run: yarn test:cov
+
+      # A package whose integration suite needs a datastore, and not a lowered threshold — a
+      # different gate, named as such. The coverage threshold is untouched and the hook still
+      # enforces it.
+      - name: Gate 5 - unit suite, no coverage gate (yarn test:unit)
+        if: steps.scripts.outputs.coverage == 'unit'
+        run: yarn test:unit
+
+      - name: Gate 6 - mutation score 100 (yarn test:mutation)
+        if: steps.scripts.outputs.mutation == 'full'
+        run: yarn test:mutation
+
+      # The same config with the datastore-only patterns dropped. The break threshold is still
+      # 100 and nothing is excused; `.githooks/pre-push` still runs the full config where the
+      # datastores are.
+      - name: Gate 6 - mutation score 100 on the hermetic subset (yarn test:mutation:ci)
+        if: steps.scripts.outputs.mutation == 'ci'
+        run: yarn test:mutation:ci

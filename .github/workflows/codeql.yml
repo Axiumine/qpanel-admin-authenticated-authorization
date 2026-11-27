@@ -1,0 +1,58 @@
+# CodeQL — the only static-analysis tool OpenSSF Scorecard's SAST check actually
+# recognises for TypeScript.
+#
+# ⚠️ This does NOT replace the semgrep gate in .githooks/pre-push. Scorecard's SAST
+# check matches tool names, never scan results: it looks for the literal
+# `github/codeql-action/analyze` step (or sonar/snyk/pysa/qodana/hadolint), and has no
+# entry for semgrep and no "a SARIF was uploaded" path at all. The vendored semgrep
+# rules keep running locally before every push; this workflow exists alongside them,
+# for the bug classes CodeQL's dataflow engine reaches and a pattern matcher does not.
+#
+# ⚠️ It is skipped while the repository is private. CodeQL uploads its results to GitHub
+# code scanning, which a private repository on the free plan does not have (it answers
+# "Advanced Security must be enabled"), so the job carries
+# `if: ${{ !github.event.repository.private }}` and starts working by itself the day the
+# repository is made public.
+#
+# ⚠️ Every job of every workflow runs on the owner's self-hosted runners and never on a
+# GitHub-hosted image: `runs-on: [self-hosted, Linux, X64]`.
+#
+# ⚠️ Pinned to commit SHAs: a tag is mutable.
+#
+# ⚠️ YAML forbids tabs.
+name: CodeQL
+
+on:
+  push:
+    branches: ['main']
+  pull_request:
+    branches: ['main']
+  schedule:
+    - cron: '30 2 * * 6'
+
+permissions: read-all
+
+jobs:
+  analyze:
+    name: Analyze JavaScript and TypeScript
+    if: ${{ !github.event.repository.private }}
+    runs-on: [self-hosted, Linux, X64]
+    permissions:
+      security-events: write
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Initialise CodeQL
+        uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        with:
+          languages: javascript-typescript
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        with:
+          category: '/language:javascript-typescript'
