@@ -1,0 +1,283 @@
+import { randomBytes } from 'node:crypto'
+import net from 'node:net'
+
+import { ApolloServer } from '@apollo/server'
+import { KeygripError, SessionInputError } from '@thedoctorweb_agency/qpanel-common/session/errors'
+import { readKek, seedKeygrip } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
+import { createKeyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest'
+
+/** What the module under test sees of Redis and of the database factory: both are stand-ins, and every call is recorded. */
+const world = vi.hoisted(() => {
+  const hashes = new Map<string, Record<string, string>>()
+  const calls: string[] = []
+
+  return {
+    hashes,
+    calls,
+    redisClient: {
+      hGetAll: (key: string) => Promise.resolve({ ...hashes.get(key) }),
+      hSet: (key: string, value: Record<string, string>) => {
+        hashes.set(key, { ...hashes.get(key), ...value })
+
+        return Promise.resolve(1)
+      },
+      exists: vi.fn((key: string) => Promise.resolve(hashes.has(key) ? 1 : 0))
+    },
+    RedisConnect: vi.fn(),
+    RedisDisconnect: vi.fn(),
+    createDatabase: vi.fn()
+  }
+})
+
+vi.mock('@axiumine/koa-utils/dataSources/Redis', () => ({
+  redisClient: world.redisClient,
+  RedisConnect: world.RedisConnect,
+  RedisDisconnect: world.RedisDisconnect
+}))
+vi.mock('@thedoctorweb_agency/qpanel-common/db/createDatabase', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@thedoctorweb_agency/qpanel-common/db/createDatabase')>()),
+  createDatabase: world.createDatabase
+}))
+
+import { ConfigError, SERVICE_NAME } from '../../src/config.mts'
+import type { Report } from '../../src/report.mts'
+import { DB_POOL_SIZE, start } from '../../src/start.mts'
+import { createFakeDatabase } from '../support/fakeDatabase.mts'
+
+const PREFIX = 'qpanel_dev:test:start-unit:'
+const kekText = randomBytes(32).toString('base64')
+const keys = createKeyspace(PREFIX)
+
+const validEnv = (): NodeJS.ProcessEnv => ({
+  PORT: '0',
+  KEYGRIP_KEK: kekText,
+  REDIS_IS_CLUSTER: '1',
+  REDIS_DB1_HOST: 'h1',
+  REDIS_DB1_PORT: '1',
+  REDIS_DB2_HOST: 'h2',
+  REDIS_DB2_PORT: '2',
+  REDIS_DB3_HOST: 'h3',
+  REDIS_DB3_PORT: '3',
+  REDIS_USERNAME: 'qpanel_dev',
+  REDIS_PASSWORD: 'made-up',
+  REDIS_KEY: PREFIX,
+  DATABASE_URL: 'postgres://made:up@localhost:1/none',
+  NODE_ENV: 'test'
+})
+
+let fake: ReturnType<typeof createFakeDatabase>
+let report: Mock<Report>
+const started: { stop: () => Promise<void> }[] = []
+
+beforeEach(async () => {
+  world.hashes.clear()
+  world.calls.length = 0
+  world.redisClient.exists.mockClear()
+  world.RedisConnect.mockReset().mockImplementation(() => {
+    world.calls.push('redis:connect')
+
+    return Promise.resolve()
+  })
+  world.RedisDisconnect.mockReset().mockImplementation(() => {
+    world.calls.push('redis:disconnect')
+
+    return Promise.resolve()
+  })
+  fake = createFakeDatabase(
+    (query) => {
+      world.calls.push(`pg:${query.sql}`)
+
+      return []
+    },
+    () => world.calls.push('pg:destroy')
+  )
+  world.createDatabase.mockReset().mockReturnValue(fake.db)
+  report = vi.fn<Report>()
+  // The record every sibling service reads: seeded the way the operator's CLI seeds it.
+  await seedKeygrip(world.redisClient, keys, readKek(kekText))
+})
+
+afterEach(async () => {
+  for (const service of started.splice(0)) await service.stop().catch(() => undefined)
+  vi.restoreAllMocks()
+  vi.unstubAllEnvs()
+})
+
+const boot = async (env = validEnv()) => {
+  const service = await start(env, report)
+
+  started.push(service)
+
+  return service
+}
+
+describe('start', () => {
+  it('connects Redis, reads the Keygrip record, probes PostgreSQL, and serves on the port it was given', async () => {
+    const service = await boot()
+
+    expect(service.port).toBeGreaterThan(0)
+    expect(world.calls).toEqual(['redis:connect', 'pg:select 1'])
+
+    const response = await fetch(`http://127.0.0.1:${String(service.port)}/health`)
+
+    expect(response.status).toBe(200)
+    expect(world.redisClient.exists).toHaveBeenCalledWith(keys.keygrip())
+    expect(world.calls).toEqual(['redis:connect', 'pg:select 1', 'pg:select 1'])
+  })
+
+  it('builds a three-connection pool for the app role, named after the service, whose errors it reports', async () => {
+    await boot()
+
+    expect(DB_POOL_SIZE).toBe(3)
+    expect(world.createDatabase).toHaveBeenCalledTimes(1)
+    expect(world.createDatabase).toHaveBeenCalledWith({
+      connectionString: 'postgres://made:up@localhost:1/none',
+      max: 3,
+      applicationName: SERVICE_NAME,
+      onPoolError: expect.any(Function) as unknown
+    })
+
+    const options = world.createDatabase.mock.calls[0]?.[0] as { onPoolError: (error: Error) => void }
+    const dropped = new Error('terminating connection')
+
+    options.onPoolError(dropped)
+
+    expect(report).toHaveBeenCalledWith(dropped, 'idle PostgreSQL client')
+  })
+
+  it('signs and verifies with every key of the stored record', async () => {
+    const service = await boot()
+    const response = await fetch(`http://127.0.0.1:${String(service.port)}/admin-authenticated-authorization`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: 'refresh_token=x; refresh_token.sig=not-a-signature' },
+      body: JSON.stringify({ query: 'mutation { refresh { status } }' })
+    })
+
+    // A forged signature is refused by the Keygrip the service built from the record (401), before any Redis session read.
+    expect(response.status).toBe(401)
+  })
+
+  it('stops the HTTP server, then PostgreSQL, then Redis, and stops answering', async () => {
+    const service = await boot()
+    const original = ApolloServer.prototype.stop
+    const stop = vi.spyOn(ApolloServer.prototype, 'stop').mockImplementation(function (this: ApolloServer<never>) {
+      world.calls.push('apollo:stop')
+
+      return original.call(this)
+    })
+
+    world.calls.length = 0
+    await service.stop()
+
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(fake.destroy).toHaveBeenCalledTimes(1)
+    expect(world.calls).toEqual(['apollo:stop', 'pg:destroy', 'redis:disconnect'])
+    await expect(fetch(`http://127.0.0.1:${String(service.port)}/health`)).rejects.toThrow()
+  })
+
+  it('reads process.env when it is given no environment', async () => {
+    vi.stubEnv('PORT', '')
+
+    await expect(start()).rejects.toThrow(/PORT/)
+  })
+})
+
+describe('start, refused before any I/O', () => {
+  const untouched = () => {
+    expect(world.createDatabase).not.toHaveBeenCalled()
+    expect(world.RedisConnect).not.toHaveBeenCalled()
+    expect(world.RedisDisconnect).not.toHaveBeenCalled()
+  }
+
+  it('refuses a missing variable, naming it', async () => {
+    const env = validEnv()
+
+    delete env['DATABASE_URL']
+
+    await expect(start(env, report)).rejects.toThrow(new ConfigError('Missing required environment variables: DATABASE_URL'))
+    untouched()
+  })
+
+  it('refuses a REDIS_KEY that names no environment', async () => {
+    await expect(start({ ...validEnv(), REDIS_KEY: 'somebody_else:' }, report)).rejects.toBeInstanceOf(SessionInputError)
+    untouched()
+  })
+
+  it('refuses a KEYGRIP_KEK that is not 32 bytes', async () => {
+    await expect(start({ ...validEnv(), KEYGRIP_KEK: 'c2hvcnQ=' }, report)).rejects.toBeInstanceOf(KeygripError)
+    untouched()
+  })
+})
+
+describe('start, failing after something was opened', () => {
+  it('refuses to boot when the Keygrip record is not there, and closes what it opened', async () => {
+    world.hashes.clear()
+
+    await expect(start(validEnv(), report)).rejects.toMatchObject({ name: 'KeygripError', code: 'KEYGRIP_RECORD_MISSING' })
+
+    expect(world.RedisConnect).toHaveBeenCalledTimes(1)
+    expect(world.RedisDisconnect).toHaveBeenCalledTimes(1)
+    expect(fake.destroy).toHaveBeenCalledTimes(1)
+    expect(fake.queries).toEqual([])
+  })
+
+  it('refuses to boot when the record was wrapped by another KEK', async () => {
+    world.hashes.clear()
+    await seedKeygrip(world.redisClient, keys, randomBytes(32))
+
+    await expect(start(validEnv(), report)).rejects.toMatchObject({ name: 'KeygripError', code: 'KEYGRIP_KEK_MISMATCH' })
+    expect(world.RedisDisconnect).toHaveBeenCalledTimes(1)
+  })
+
+  it('refuses to boot when PostgreSQL does not answer the probe, and closes both datastores', async () => {
+    const down = new Error('connection refused')
+
+    fake = createFakeDatabase(() => Promise.reject(down))
+    world.createDatabase.mockReturnValue(fake.db)
+
+    await expect(start(validEnv(), report)).rejects.toBe(down)
+
+    expect(world.RedisDisconnect).toHaveBeenCalledTimes(1)
+    expect(fake.destroy).toHaveBeenCalledTimes(1)
+  })
+
+  it('refuses to boot when the port is taken, and stops the HTTP server it had made', async () => {
+    const taken = net.createServer()
+
+    await new Promise<void>((resolve) => taken.listen(0, resolve))
+
+    const port = (taken.address() as net.AddressInfo).port
+    const stop = vi.spyOn(ApolloServer.prototype, 'stop')
+
+    try {
+      await expect(start({ ...validEnv(), PORT: String(port) }, report)).rejects.toMatchObject({ code: 'EADDRINUSE' })
+    } finally {
+      await new Promise((resolve) => taken.close(resolve))
+    }
+
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(world.RedisDisconnect).toHaveBeenCalledTimes(1)
+    expect(fake.destroy).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not stop an HTTP server it never made', async () => {
+    const stop = vi.spyOn(ApolloServer.prototype, 'stop')
+
+    world.hashes.clear()
+    await expect(start(validEnv(), report)).rejects.toBeInstanceOf(KeygripError)
+
+    expect(stop).not.toHaveBeenCalled()
+  })
+
+  it('rethrows the failure that mattered even when closing a datastore fails too', async () => {
+    const down = new Error('the probe failed')
+
+    fake = createFakeDatabase(() => Promise.reject(down))
+    world.createDatabase.mockReturnValue(fake.db)
+    world.RedisDisconnect.mockRejectedValue(new Error('disconnect failed as well'))
+
+    await expect(start(validEnv(), report)).rejects.toBe(down)
+    expect(fake.destroy).toHaveBeenCalledTimes(1)
+  })
+})

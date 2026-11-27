@@ -8,3 +8,12 @@
 # Exact paths only, never globs. A directory glob exempts whatever lands in that directory next, in silence, with the run still
 # green, which is the failure this file exists to close. One line per file is the cost, and it is the point: an untestable source
 # file becomes a visible decision.
+
+# The process entry point: it installs the signal and error handlers, starts the service and sets the exit code. Every decision it
+# makes lives in src/processHandlers.mts and src/start.mts, which ARE covered and ARE mutated. Covering the wiring takes a test that
+# spawns the process only to assert on its exit code. stryker.config.mjs leaves it out for the same reason.
+src/main.mts
+
+# Loaded by `node --import`, before any module the SDK wraps. It reads the process environment and calls buildSentryOptions (in
+# src/sentryOptions.mts, covered and mutated) and Sentry.init. Same reason as main.mts.
+src/instrument.mts

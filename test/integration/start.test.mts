@@ -1,0 +1,176 @@
+import { redisClient } from '@axiumine/koa-utils/dataSources/Redis'
+import { RefreshRefusedError } from '@thedoctorweb_agency/qpanel-common/session/errors'
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+
+import { createReadClaims } from '../../src/auth/adminClaims.mts'
+import { ENDPOINT } from '../../src/config.mts'
+import { start } from '../../src/start.mts'
+import { testDatabaseUrl } from '../support/postgres.mts'
+import { openWorld, type World } from '../support/world.mts'
+
+/**
+ * `start()` over the real thing: the Redis client of `@axiumine/koa-utils` (a singleton built from the environment of this
+ * process), the real Keygrip record of a namespace the run seeded, and the real test database. The environment handed to `start` is
+ * this run's: its own `REDIS_KEY`, a KEK minted for it, and the test database as the app role.
+ */
+let world: World
+const services: { stop(): Promise<void> }[] = []
+
+const envFor = (overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => ({
+  ...process.env,
+  PORT: '0',
+  NODE_ENV: 'test',
+  REDIS_KEY: world.run.prefix,
+  KEYGRIP_KEK: world.kekText,
+  DATABASE_URL: testDatabaseUrl(),
+  ...overrides
+})
+
+const boot = async (overrides: NodeJS.ProcessEnv = {}) => {
+  const service = await start(envFor(overrides), world.report)
+
+  services.push(service)
+
+  return { ...service, url: `http://127.0.0.1:${String(service.port)}` }
+}
+
+beforeAll(() => {
+  // koa-utils adds an error listener to its one client every time it connects, and this file connects once per test.
+  redisClient.setMaxListeners(100)
+})
+
+beforeEach(async () => {
+  world = await openWorld()
+})
+
+afterEach(async () => {
+  for (const service of services.splice(0)) await service.stop()
+  await world.close()
+})
+
+describe('start, against the real datastores', () => {
+  it('serves /health only once Redis, the Keygrip record and PostgreSQL all answer', async () => {
+    const service = await boot()
+    const response = await fetch(`${service.url}/health`)
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ status: 'OK' })
+  })
+
+  it('answers ping with no cookie', async () => {
+    const service = await boot()
+    const response = await fetch(`${service.url}${ENDPOINT}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ query: '{ ping }' })
+    })
+
+    expect(await response.json()).toEqual({ data: { ping: 'pong' } })
+  })
+
+  it('verifies the cookie against the keys of the stored record, and refuses a session whose admin does not exist', async () => {
+    const service = await boot()
+    // `admin.id` is 1 by a CHECK constraint, so a session for account 2 can never name a row, whatever the table holds.
+    const login = await world.login('2')
+    const answer = await world.refresh(service.url, { cookie: login.cookie })
+
+    expect(answer.status).toBe(498)
+    expect(answer.setCookie).toEqual([])
+  })
+
+  it('refuses a session whose account id is not a number the same way', async () => {
+    const service = await boot()
+    const login = await world.login('not-a-number')
+
+    expect((await world.refresh(service.url, { cookie: login.cookie })).status).toBe(498)
+  })
+
+  it('refuses a forged cookie before it reads a session', async () => {
+    const service = await boot()
+    const login = await world.login()
+
+    expect(
+      (await world.refresh(service.url, { cookie: `refresh_token=${login.refreshToken}; refresh_token.sig=forged` })).status
+    ).toBe(401)
+    expect(world.report).not.toHaveBeenCalled()
+  })
+
+  it('shuts down gracefully, stops answering, and can be started again in the same process', async () => {
+    const first = await boot()
+
+    expect((await fetch(`${first.url}/health`)).status).toBe(200)
+
+    await first.stop()
+    services.splice(0)
+
+    await expect(fetch(`${first.url}/health`)).rejects.toThrow()
+
+    const second = await boot()
+
+    expect((await fetch(`${second.url}/health`)).status).toBe(200)
+  })
+
+  it('refuses to boot, and closes what it opened, when this namespace was never seeded', async () => {
+    await expect(start(envFor({ REDIS_KEY: `${world.run.prefix}unseeded:` }), world.report)).rejects.toMatchObject({
+      name: 'KeygripError',
+      code: 'KEYGRIP_RECORD_MISSING'
+    })
+
+    // closed means a second boot, on the seeded namespace, finds Redis connectable again
+    expect((await fetch(`${(await boot()).url}/health`)).status).toBe(200)
+  })
+
+  it('refuses to boot when the KEK is not the one that wrapped the record', async () => {
+    const other = Buffer.alloc(32, 7).toString('base64')
+
+    await expect(start(envFor({ KEYGRIP_KEK: other }), world.report)).rejects.toMatchObject({
+      name: 'KeygripError',
+      code: 'KEYGRIP_KEK_MISMATCH'
+    })
+  })
+
+  it('refuses to boot when PostgreSQL cannot be reached, without quoting the URL', async () => {
+    const unreachable = 'postgresql://nobody:xxxxxxxxxx-not-a-password@127.0.0.1:1/qpanel_test'
+    const error: unknown = await start(envFor({ DATABASE_URL: unreachable }), world.report).catch((caught: unknown) => caught)
+
+    expect(error).toBeInstanceOf(Error)
+    expect(String((error as Error).message)).not.toContain('xxxxxxxxxx')
+  })
+
+  it('refuses to boot with a missing variable, naming it and nothing else', async () => {
+    await expect(start(envFor({ DATABASE_URL: '' }), world.report)).rejects.toThrow(
+      'Missing required environment variables: DATABASE_URL'
+    )
+  })
+
+  it('has no PostgreSQL URL of this process in its error when one is not a PostgreSQL URL', async () => {
+    const error: unknown = await start(envFor({ DATABASE_URL: 'https://user:hunter2@example.test/db' }), world.report).catch(
+      (caught: unknown) => caught
+    )
+
+    expect(String((error as Error).message)).not.toContain('hunter2')
+  })
+})
+
+describe('the real SQL of the claims read', () => {
+  it('runs against the real admin table: an email when the row exists, the refusal of an expired token when it does not', async () => {
+    const outcome = await createReadClaims(world.db)('1').then(
+      (claims) => ({ claims }),
+      (error: unknown) => ({ error })
+    )
+
+    if ('claims' in outcome) {
+      expect(Object.keys(outcome.claims)).toEqual(['email'])
+      expect(typeof outcome.claims['email']).toBe('string')
+    } else {
+      expect(outcome.error).toBeInstanceOf(RefreshRefusedError)
+      expect((outcome.error as RefreshRefusedError).reason).toBe('missing')
+    }
+  })
+
+  it('finds no admin with an id that the singleton constraint forbids', async () => {
+    const error: unknown = await createReadClaims(world.db)('2').catch((caught: unknown) => caught)
+
+    expect((error as RefreshRefusedError).reason).toBe('missing')
+  })
+})
