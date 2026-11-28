@@ -53,7 +53,10 @@ export async function createServer(deps: ServerDeps) {
     plugins: [ApolloServerPluginDrainHttpServer({ httpServer })],
     introspection: deps.nodeEnv !== 'production',
     includeStacktraceInErrorResponses: false,
-    csrfPrevention: true
+    csrfPrevention: true,
+    // The process lifecycle is src/main.mts's: Apollo's own SIGINT/SIGTERM handlers would stop the server a second time behind
+    // its back and raise the signal again, so the shutdown ran twice.
+    stopOnTerminationSignals: false
   })
 
   await apolloServer.start()

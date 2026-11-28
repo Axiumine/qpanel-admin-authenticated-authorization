@@ -69,6 +69,24 @@ afterEach(async () => {
   }
 })
 
+// main.mts owns the signals. Apollo's own handlers (installed unless NODE_ENV is `test`) would stop the server a second time
+// behind its back, and then raise the signal again.
+describe('process signals', () => {
+  it.each(['SIGINT', 'SIGTERM'] as const)('leaves %s to the entry point', async (signal) => {
+    vi.stubEnv('NODE_ENV', 'development')
+
+    try {
+      const before = process.listenerCount(signal)
+
+      await serve()
+
+      expect(process.listenerCount(signal)).toBe(before)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+})
+
 describe('/health', () => {
   it('answers 200 OK with the time when the dependencies answer', async () => {
     const { server } = await serve()
