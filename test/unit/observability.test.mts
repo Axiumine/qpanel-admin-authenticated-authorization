@@ -11,7 +11,7 @@ const lifecycle = vi.hoisted(() => ({ resolveRefreshSession: vi.fn(), rotateSess
 
 vi.mock('@thedoctorweb_agency/qpanel-common/session/lifecycle', () => lifecycle)
 
-import { type SentryApi, startSentry } from '../../src/observability.mts'
+import { type SentryApi, startSentry, WITHHELD, withholdText } from '../../src/observability.mts'
 import { reportError } from '../../src/report.mts'
 import { createServer, listen } from '../../src/server.mts'
 import { createFakeDatabase } from '../support/fakeDatabase.mts'
@@ -26,6 +26,55 @@ function fakeSentry() {
     onUnhandledRejectionIntegration: vi.fn(() => ({ name: 'OnUnhandledRejection' }))
   }
 }
+
+/** An error event that says things in every place text can sit. */
+function talkativeEvent(): Sentry.ErrorEvent {
+  return {
+    type: undefined,
+    environment: 'staging',
+    message: 'Tr0ub4dor in a message',
+    logentry: { message: 'Tr0ub4dor in a log entry' },
+    extra: { __serialized__: { note: 'Tr0ub4dor in an object' } },
+    breadcrumbs: [{ message: 'Tr0ub4dor in a breadcrumb' }],
+    request: { url: 'https://host.test/x' },
+    user: { id: 'Tr0ub4dor' },
+    exception: {
+      values: [
+        { type: 'Error', value: 'Tr0ub4dor in the cause', stacktrace: { frames: [{ function: 'login', lineno: 3 }] } },
+        { type: 'TypeError', value: 'Tr0ub4dor in the error' }
+      ]
+    }
+  }
+}
+
+const SAID_NOTHING = {
+  type: undefined,
+  environment: 'staging',
+  exception: {
+    values: [
+      { type: 'Error', value: '[Filtered]', stacktrace: { frames: [{ function: 'login', lineno: 3 }] } },
+      { type: 'TypeError', value: '[Filtered]' }
+    ]
+  }
+}
+
+describe('withholdText', () => {
+  it('replaces every exception message and drops every other text, keeping the class and the frames', () => {
+    expect(WITHHELD).toBe('[Filtered]')
+    expect(withholdText(talkativeEvent())).toStrictEqual({
+      ...SAID_NOTHING,
+      request: { url: 'https://host.test/x' },
+      user: { id: 'Tr0ub4dor' }
+    })
+  })
+
+  it('adds no exception to an event without one, and leaves the event it was given alone', () => {
+    const event: Sentry.ErrorEvent = { type: undefined, message: 'text', level: 'error' }
+
+    expect(withholdText(event)).toStrictEqual({ type: undefined, level: 'error' })
+    expect(event.message).toBe('text')
+  })
+})
 
 describe('startSentry', () => {
   it.each([
@@ -53,12 +102,23 @@ describe('startSentry', () => {
         dsn: DSN,
         environment: 'staging',
         integrations: [{ name: 'Http' }, { name: 'OnUnhandledRejection' }],
-        beforeSend: scrubSentryEvent,
         beforeSendTransaction: scrubSentryEvent,
         enableLogs: false,
         enableMetrics: false
       })
     )
+  })
+})
+
+describe('what is sent', () => {
+  it('has its text withheld and is then scrubbed', () => {
+    const sentry = fakeSentry()
+
+    startSentry({ DSN, NODE_ENV: 'staging' }, sentry as unknown as SentryApi)
+
+    const [[options]] = sentry.init.mock.calls as unknown as [[{ beforeSend: (event: Sentry.ErrorEvent) => unknown }]]
+
+    expect(options.beforeSend(talkativeEvent())).toStrictEqual(SAID_NOTHING)
   })
 })
 
@@ -122,7 +182,7 @@ describe('with the real SDK', () => {
     expect(added('unhandledRejection')).toEqual([])
   })
 
-  it('sends one scrubbed event for a masked 500, and none for a refusal', async () => {
+  it('sends one event for a masked 500, with none of its text, and none for a refusal', async () => {
     startSentry({ DSN, NODE_ENV: 'test' }, sdk)
 
     const keygrip = new Keygrip(['unit-test-only-signing-material-not-a-secret'], KEYGRIP_ALGORITHM)
@@ -156,9 +216,7 @@ describe('with the real SDK', () => {
       expect((await refresh(cookie)).status).toBe(498)
       await expect(sentEvents()).resolves.toEqual([])
 
-      lifecycle.resolveRefreshSession.mockRejectedValueOnce(
-        new Error(`redis://app:fake-pw@cache.test:6379 refused refresh:${presented}`)
-      )
+      lifecycle.resolveRefreshSession.mockRejectedValueOnce(new Error(`the password Tr0ub4dor was refused for ${presented}`))
       expect((await refresh(cookie)).status).toBe(500)
     } finally {
       await server.apolloServer.stop()
@@ -169,8 +227,8 @@ describe('with the real SDK', () => {
     const sent = JSON.stringify(envelopes)
 
     expect(events).toHaveLength(1)
-    expect(sent).toContain('redis://[Filtered]@cache.test:6379 refused')
-    expect(sent).not.toContain('fake-pw')
+    expect(events[0]).toMatchObject({ exception: { values: [{ type: 'Error', value: WITHHELD }] } })
+    expect(sent).not.toContain('Tr0ub4dor')
     expect(sent).not.toContain(presented)
     expect(sent).not.toContain(signature)
   })

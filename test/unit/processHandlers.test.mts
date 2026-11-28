@@ -234,7 +234,8 @@ describe('an error nothing caught, in a process of its own', () => {
     })
 
     expect(ended).toEqual({ code: 1, stdout: '', stderr: `[error] ${what}: TypeError\n` })
-    // The event left before the process did.
+    // The event left before the process did, and without a word of the error.
     expect(received.join('\n').split('{"type":"event"')).toHaveLength(events + 1)
+    expect(received.join('\n')).not.toContain('Tr0ub4dor')
   })
 })

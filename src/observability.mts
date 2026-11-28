@@ -1,13 +1,38 @@
 import type * as Sentry from '@sentry/node'
 import { buildSentryOptions } from '@thedoctorweb_agency/qpanel-common/observability/sentry'
 
+/** What replaces the message of every exception that is sent. */
+export const WITHHELD = '[Filtered]'
+
+// TODO(common): move `withholdText` into qpanel-common (`observability/sentry`), in place of every service's copy.
+/**
+ * An event without anything an error or a library said in words: no message of an exception, no message, extra or breadcrumb.
+ * What is left says what kind of failure it was and where: the exception's class, the stack frames, the runtime.
+ *
+ * ⚠️ **qPanel is a credential vault, so no error text is sent.** A message can quote whatever the service was handed, and
+ * qpanel-common's scrubber removes only what has a name or a shape it knows: a bare password has neither.
+ */
+export function withholdText(event: Sentry.ErrorEvent): Sentry.ErrorEvent {
+  const sent: Sentry.ErrorEvent = { ...event }
+  const values = event.exception?.values
+
+  delete sent.message
+  delete sent.logentry
+  delete sent.extra
+  delete sent.breadcrumbs
+  if (values !== undefined) sent.exception = { values: values.map((exception) => ({ ...exception, value: WITHHELD })) }
+
+  return sent
+}
+
 /** What starting Sentry takes of `@sentry/node`: `instrument.mts` hands in the SDK, a test its own. */
 export type SentryApi = Pick<typeof Sentry, 'init' | 'httpIntegration' | 'onUnhandledRejectionIntegration'>
 
 /**
  * Starts Sentry when the environment names a `DSN`, and does nothing otherwise: no event is built, nothing is sent and there is
  * no transport. Error reporting is optional. The options and the scrubber are qpanel-common's; what reaches it is what
- * `reportError` reports and a failed boot.
+ * `reportError` reports and a failed boot. `withholdText` runs before the scrubber on every error event, whoever captured it (this
+ * service, koa-utils' Redis client and error handler, the SDK's own handlers).
  *
  * ⚠️ **The SDK prints nothing of what nothing caught.** Its rejection handler is told `mode: 'none'` (by default it writes the
  * stack of the rejection to stderr, and this service never prints the message of an error), and its exception handler stays quiet
@@ -21,5 +46,9 @@ export function startSentry(env: NodeJS.ProcessEnv, sentry: SentryApi): void {
 
   const quietRejections = sentry.onUnhandledRejectionIntegration({ mode: 'none' })
 
-  sentry.init({ ...options, integrations: [...options.integrations, quietRejections] })
+  sentry.init({
+    ...options,
+    integrations: [...options.integrations, quietRejections],
+    beforeSend: (event) => options.beforeSend(withholdText(event))
+  })
 }
