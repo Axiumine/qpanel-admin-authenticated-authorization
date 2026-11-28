@@ -162,3 +162,26 @@ package's `sql/bootstrap.sql` (`-v env=test`, throwaway passwords) as the contai
 hand copy of a table or a role in this repo. A new migration reaches this service's CI only after a release of `qpanel-db-setup` and
 a bump of its range here, as for `qpanel-common`; Dependabot ignores both. `test/integration/auditSchema.test.mts` asserts what
 this service relies on (the columns of `audit_event`, its append-only privileges, the `admin` singleton), in CI and on the workstation.
+
+## Mutation gate
+
+Stryker counts a mutant as killed when a covering test fails, for whatever reason. A database that refused a connection or
+cancelled a statement therefore "kills" a mutant that no test looked at, and the score reads 100 over a hole. What keeps the
+score honest:
+
+- **A bounded worker.** A worker runs one test file at a time, so it holds 6 connections at most: the test file's pool 3
+  (`test/support/postgres.mts`) and the pool of a service a test starts beside it 3 (`DB_POOL_SIZE`). No test takes a lock.
+- **Workers from the connection budget.** The app role may hold 40 connections (`sql/bootstrap.sql` of `qpanel-db-setup`), shared
+  by every suite on the database. Spare: 16 on a workstation, for the other repositories' suites, and 8 on CI, whose database
+  belongs to the job. That is **4 workers on a workstation and 5 on CI**, fewer on a machine short of cores
+  (`stryker.config.mjs`).
+- **`scripts/mutation-infra-check.mjs`** runs after Stryker, on `reports/mutation/mutation.json`. It fails the gate when a killed
+  or runtime-error mutant died of the infrastructure: too many connections or no slot left, a statement or lock timeout, a server
+  starting or stopping, or a connection lost or refused (PostgreSQL's messages in English and in Italian, Redis's and Node's). It
+  prints counts and mutant locations, never a reason. When it fails, the score is void: free the datastores (is another mutation
+  run on `qpanel_test`?) and run the gate again. A mutant that makes such an error **by itself**, on every run, is a real kill:
+  give it a narrow exception in `scripts/mutation-infra.mjs`, tied to its file and mutator, with the argument beside it. Today
+  there is none.
+
+⚠️ What the check cannot see: Stryker keeps the reason of the first failed test only, a datastore failure inside the server reaches
+a test as a plain 500, and a mutant that timed out carries no such reason. The worker limit is what keeps these from happening.

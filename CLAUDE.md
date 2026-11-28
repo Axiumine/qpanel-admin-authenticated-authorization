@@ -52,6 +52,13 @@ mutant to the source by hand and running `yarn test`. Never lower a threshold, n
 write `ignoreStatic`. An equivalent mutant gets a `// Stryker disable next-line <Mutator>: <why>` with the argument next to it;
 prefer to restructure the code so that it does not exist.
 
+⚠️ **A mutation score is only as good as the datastores under it** (README, "Mutation gate"). A test that fails because PostgreSQL
+refused a connection or cancelled a statement counts as a kill. `stryker.config.mjs` bounds the workers by the app role's 40
+connections (4 on a workstation, 5 on CI), from 6 per worker: the pool of `DB_POOL_SIZE` 3 and the test file's 3. Redo the
+arithmetic when a pool grows or a test opens one more (a lock needs `statement_timeout = 0` on its connection), and never raise a
+number because "it still scores 100". `scripts/mutation-infra-check.mjs` fails the gate on such a death: never delete a pattern
+from `scripts/mutation-infra.mjs` to get a push through.
+
 ⚠️ **`graphql` must be one copy.** `@axiumine/koa-utils` and Apollo Server load its CommonJS build under Node; Vite would pick the ES
 one for the code it transforms, and `instanceof GraphQLError` across the two is false. Both vitest configs alias `graphql` to the file
 Node resolves. Production runs under Node alone and has the one copy.

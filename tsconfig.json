@@ -1,5 +1,7 @@
 {
   "compilerOptions": {
+    // The tests import the mutation gate's infrastructure check, a plain JavaScript module typed by its JSDoc.
+    "allowJs": true,
     "target": "ESNext",
     "lib": ["ESNext"],
     "module": "NodeNext",

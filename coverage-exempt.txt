@@ -17,3 +17,7 @@ src/main.mts
 # Loaded by `node --import`, before any module the SDK wraps. It reads the process environment and calls buildSentryOptions (in
 # src/sentryOptions.mts, covered and mutated) and Sentry.init. Same reason as main.mts.
 src/instrument.mts
+
+# The same, for the mutation gate's infrastructure check: it hands its arguments to scripts/mutation-infra.mjs, which IS covered,
+# and sets the exit code. test/unit/mutationInfra.test.mts runs it as a process, which a coverage report does not see.
+scripts/mutation-infra-check.mjs

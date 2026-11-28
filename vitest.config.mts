@@ -40,13 +40,15 @@ export default defineConfig({
        * a set that quietly excludes it. A non-null `include` force-lists every file at 0% until it has a test.
        * scripts/coverage-audit.mjs, which runs after vitest in `yarn test:cov`, proves the list is complete.
        */
-      include: ['src/**/*.mts'],
+      // The two scripts are the mutation gate's infrastructure check: a gate that is wrong is silent, so it is covered too.
+      include: ['src/**/*.mts', 'scripts/mutation-infra.mjs', 'scripts/mutation-infra-check.mjs'],
       /*
        * The two process entry points: wiring and nothing else. Everything they decide lives in modules that ARE covered.
        * Named file by file, never as a glob, so the next file added under src/ cannot be exempted by accident.
        * coverage-exempt.txt names them too, and the audit fails when the two lists disagree.
        */
-      exclude: ['src/main.mts', 'src/instrument.mts'],
+      // scripts/mutation-infra-check.mjs is the same kind of wiring (a process exit code), run as a process by its test.
+      exclude: ['src/main.mts', 'src/instrument.mts', 'scripts/mutation-infra-check.mjs'],
       reporter: ['text', 'text-summary', 'html', 'lcov'],
       thresholds: { 100: true }
     }

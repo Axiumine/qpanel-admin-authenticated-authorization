@@ -17,7 +17,7 @@
     "test": "vitest run",
     "test:integration": "vitest run test/integration",
     "test:cov": "vitest run --coverage && node scripts/coverage-audit.mjs",
-    "test:mutation": "stryker run",
+    "test:mutation": "rm -f reports/mutation/mutation.json && stryker run && node scripts/mutation-infra-check.mjs",
     "semgrep": "semgrep scan --metrics=off --disable-version-check --scan-unknown-extensions --config semgrep/ $(find src scripts test -type f \\( -name '*.mts' -o -name '*.cts' -o -name '*.ts' -o -name '*.mjs' -o -name '*.cjs' -o -name '*.js' \\))",
     "semgrep:ci": "semgrep scan --metrics=off --disable-version-check --scan-unknown-extensions --error --sarif --output semgrep.sarif --config semgrep/ $(find src scripts test -type f \\( -name '*.mts' -o -name '*.cts' -o -name '*.ts' -o -name '*.mjs' -o -name '*.cjs' -o -name '*.js' \\))",
     "qodana": "./qodana.sh",
