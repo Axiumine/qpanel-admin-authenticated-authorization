@@ -95,7 +95,7 @@ service itself when it is started by hand: values already exported win). Print k
 | `PORT` | `.env` | `4142`; `0` asks the system for a free port |
 | `NODE_ENV` | `.env` | `production` turns introspection off |
 | `TRUST_PROXY` | `.env` | optional, `1` reads the client address from `X-Forwarded-For`: only behind nginx |
-| `DSN` | `.env` | optional Sentry DSN of this service; empty leaves error reporting off |
+| `DSN` | `.env` | optional Sentry DSN of this service; empty leaves error reporting off (see "Error reporting") |
 | `REDIS_IS_CLUSTER`, `REDIS_DB1..3_HOST` / `_PORT`, `REDIS_USERNAME`, `REDIS_PASSWORD` | `.env.shared` | the Redis cluster; `REDIS_IS_CLUSTER` must be `1` |
 | `REDIS_KEY` | `.env.shared` | `qpanel_<env>:`, the namespace; validated by `createKeyspace` |
 | `KEYGRIP_KEK` | `.env.shared` | base64 of 32 bytes; unwraps the cookie-signing keys |
@@ -107,6 +107,15 @@ PostgreSQL is needed for two things only: the `audit_event` insert and the `admi
 The service refuses to boot when a variable is missing (all of them are named at once, never a value), when `REDIS_KEY` names no
 environment, when `KEYGRIP_KEK` is not 32 bytes, when the Keygrip record is not in Redis (nobody seeded the namespace, or the KEK is
 not the one that wrapped it), or when PostgreSQL does not answer.
+
+## Error reporting
+
+Every unexpected failure (a masked `500`, an audit row that could not be written, an idle PostgreSQL client, an uncaught exception or
+rejection, a failed boot or shutdown) is logged and, with a `DSN`, sent to Sentry. The refusals of a refresh (`4xx`) are not sent. The
+options and the scrubber are qpanel-common's (`observability/sentry`): the service adds no tag, extra or request data, and tokens and
+connection credentials are removed from what an error says. koa-utils reports its Redis client's connection errors through the same
+SDK. `NODE_ENV` is the Sentry environment. A process about to exit waits at most 2 s for the events still held. Without a `DSN`,
+Sentry is not started and nothing is sent.
 
 ## Run
 
@@ -134,7 +143,7 @@ the way exits 1. A failed boot exits 1.
 | `src/auth/` | the cookie reader and the claims read |
 | `src/audit/` | the `refresh_reuse_detected` row |
 | `src/config.mts`, `src/env.mts`, `src/loadEnv.mts` | the environment |
-| `src/report.mts`, `src/sentryOptions.mts`, `src/processHandlers.mts` | error reporting and the process's handlers |
+| `src/report.mts`, `src/observability.mts`, `src/processHandlers.mts` | error reporting, the Sentry start and the process's handlers |
 
 ## Tests and gates
 

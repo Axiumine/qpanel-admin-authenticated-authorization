@@ -1,0 +1,189 @@
+import * as Sentry from '@sentry/node'
+import { ADMIN_ID } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import { scrubSentryEvent } from '@thedoctorweb_agency/qpanel-common/observability/sentry'
+import { RefreshRefusedError } from '@thedoctorweb_agency/qpanel-common/session/errors'
+import { KEYGRIP_ALGORITHM } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
+import { createKeyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
+import Keygrip from 'keygrip'
+import { afterAll, beforeAll, describe, expect, it, type MockInstance, vi } from 'vitest'
+
+const lifecycle = vi.hoisted(() => ({ resolveRefreshSession: vi.fn(), rotateSession: vi.fn() }))
+
+vi.mock('@thedoctorweb_agency/qpanel-common/session/lifecycle', () => lifecycle)
+
+import { type SentryApi, startSentry } from '../../src/observability.mts'
+import { reportError } from '../../src/report.mts'
+import { createServer, listen } from '../../src/server.mts'
+import { createFakeDatabase } from '../support/fakeDatabase.mts'
+
+const DSN = 'https://public@127.0.0.1:9/1'
+
+/** A stand-in for the part of the SDK `startSentry` uses. */
+function fakeSentry() {
+  return {
+    init: vi.fn(),
+    httpIntegration: vi.fn(() => ({ name: 'Http' })),
+    onUnhandledRejectionIntegration: vi.fn(() => ({ name: 'OnUnhandledRejection' }))
+  }
+}
+
+describe('startSentry', () => {
+  it.each([
+    ['no DSN', {}],
+    ['an empty DSN', { DSN: '', NODE_ENV: 'production' }]
+  ])('does nothing with %s', (_label, env) => {
+    const sentry = fakeSentry()
+
+    startSentry(env, sentry as unknown as SentryApi)
+
+    expect(sentry.init).not.toHaveBeenCalled()
+    expect(sentry.httpIntegration).not.toHaveBeenCalled()
+    expect(sentry.onUnhandledRejectionIntegration).not.toHaveBeenCalled()
+  })
+
+  it('initialises the SDK with the shared options of the DSN and the environment, and a silent rejection handler', () => {
+    const sentry = fakeSentry()
+
+    startSentry({ DSN, NODE_ENV: 'staging' }, sentry as unknown as SentryApi)
+
+    expect(sentry.httpIntegration).toHaveBeenCalledExactlyOnceWith({ maxIncomingRequestBodySize: 'none' })
+    expect(sentry.onUnhandledRejectionIntegration).toHaveBeenCalledExactlyOnceWith({ mode: 'none' })
+    expect(sentry.init).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        dsn: DSN,
+        environment: 'staging',
+        integrations: [{ name: 'Http' }, { name: 'OnUnhandledRejection' }],
+        beforeSend: scrubSentryEvent,
+        beforeSendTransaction: scrubSentryEvent,
+        enableLogs: false,
+        enableMetrics: false
+      })
+    )
+  })
+})
+
+// The SDK itself, the real `beforeSend` and a transport that keeps the envelopes in memory: nothing leaves the process. The tests
+// of this block run in order: the SDK is started once and stays.
+describe('with the real SDK', () => {
+  const processEvents = ['uncaughtException', 'unhandledRejection'] as const
+  const before = new Map(processEvents.map((event) => [event, process.listeners(event)]))
+  const envelopes: unknown[] = []
+  const sdk: SentryApi = {
+    init: (options) =>
+      Sentry.init({
+        ...options,
+        transport: () => ({
+          send: (envelope) => {
+            envelopes.push(envelope)
+
+            return Promise.resolve({})
+          },
+          flush: () => Promise.resolve(true)
+        })
+      }),
+    httpIntegration: Sentry.httpIntegration,
+    onUnhandledRejectionIntegration: Sentry.onUnhandledRejectionIntegration
+  }
+
+  /** The event items of every envelope sent so far. */
+  async function sentEvents(): Promise<unknown[]> {
+    await Sentry.flush(2000)
+
+    return (envelopes as [unknown, [{ type: string }, unknown][]][]).flatMap(([, items]) =>
+      items.filter(([header]) => header.type === 'event').map(([, event]) => event)
+    )
+  }
+
+  /** The listeners this block added to the process. */
+  const added = (event: (typeof processEvents)[number]) =>
+    process.listeners(event).filter((listener) => !before.get(event)?.includes(listener))
+
+  // Spied on before the SDK wraps the console: its `consoleSandbox` prints through what it found there.
+  let consoleError: MockInstance<typeof console.error>
+  let consoleWarn: MockInstance<typeof console.warn>
+
+  beforeAll(() => {
+    consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  })
+
+  afterAll(async () => {
+    await Sentry.close()
+    for (const event of processEvents) for (const listener of added(event)) process.removeListener(event, listener)
+    vi.restoreAllMocks()
+  })
+
+  it('starts nothing and sends nothing without a DSN', async () => {
+    startSentry({ NODE_ENV: 'test' }, sdk)
+    reportError(new Error('nobody receives this'), 'request failed')
+
+    expect(Sentry.getClient()).toBeUndefined()
+    await expect(sentEvents()).resolves.toEqual([])
+    expect(added('unhandledRejection')).toEqual([])
+  })
+
+  it('sends one scrubbed event for a masked 500, and none for a refusal', async () => {
+    startSentry({ DSN, NODE_ENV: 'test' }, sdk)
+
+    const keygrip = new Keygrip(['unit-test-only-signing-material-not-a-secret'], KEYGRIP_ALGORITHM)
+    const presented = '27119032-9043-4a9f-bd4c-9d06fd576290'
+    const signature = keygrip.sign(`refresh_token=${presented}`)
+    const { db } = createFakeDatabase()
+    const server = await createServer({
+      redis: {} as never,
+      keys: createKeyspace('qpanel_dev:test:sentry:'),
+      keygrip,
+      readClaims: () => Promise.resolve({ email: 'admin@example.test' }),
+      db,
+      report: reportError,
+      checkDependencies: () => Promise.resolve(),
+      nodeEnv: 'test',
+      trustProxy: false
+    })
+    const port = await listen(server.httpServer, 0)
+    const refresh = (cookie?: string) =>
+      fetch(`http://127.0.0.1:${String(port)}/admin-authenticated-authorization`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...(cookie === undefined ? {} : { cookie }) },
+        body: JSON.stringify({ query: 'mutation { refresh { status accessToken } }' })
+      })
+    const cookie = `refresh_token=${presented}; refresh_token.sig=${signature}`
+
+    try {
+      // Expected refusals: no cookie, and a session that is gone.
+      expect((await refresh()).status).toBeLessThan(500)
+      lifecycle.resolveRefreshSession.mockRejectedValueOnce(new RefreshRefusedError('missing', undefined, ADMIN_ID))
+      expect((await refresh(cookie)).status).toBe(498)
+      await expect(sentEvents()).resolves.toEqual([])
+
+      lifecycle.resolveRefreshSession.mockRejectedValueOnce(
+        new Error(`redis://app:fake-pw@cache.test:6379 refused refresh:${presented}`)
+      )
+      expect((await refresh(cookie)).status).toBe(500)
+    } finally {
+      await server.apolloServer.stop()
+      server.httpServer.close()
+    }
+
+    const events = await sentEvents()
+    const sent = JSON.stringify(envelopes)
+
+    expect(events).toHaveLength(1)
+    expect(sent).toContain('redis://[Filtered]@cache.test:6379 refused')
+    expect(sent).not.toContain('fake-pw')
+    expect(sent).not.toContain(presented)
+    expect(sent).not.toContain(signature)
+  })
+
+  it('captures an unhandled rejection without printing it', async () => {
+    const earlier = (await sentEvents()).length
+
+    consoleError.mockClear()
+    consoleWarn.mockClear()
+    for (const listener of added('unhandledRejection')) listener(new Error('rejected and unhandled'), Promise.resolve())
+
+    await expect(sentEvents()).resolves.toHaveLength(earlier + 1)
+    expect(consoleError).not.toHaveBeenCalled()
+    expect(consoleWarn).not.toHaveBeenCalled()
+  })
+})
