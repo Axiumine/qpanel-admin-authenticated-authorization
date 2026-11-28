@@ -1,3 +1,4 @@
+import { ADMIN_ID } from '@thedoctorweb_agency/qpanel-common/db/schema'
 import { describe, expect, it, vi } from 'vitest'
 
 import { MAX_USER_AGENT_LENGTH, recordRefreshReuse, REFRESH_REUSE_ACTION } from '../../src/audit/refreshReuse.mts'
@@ -34,7 +35,7 @@ describe('recordRefreshReuse', () => {
   it('inserts one row into audit_event, about the session family, with the account id and nothing that names a token', async () => {
     const { db, rows, tables, execute } = fakeDb()
 
-    await recordRefreshReuse(db, { familyId: FAMILY, adminId: '1' }, { ip: '203.0.113.7', userAgent: 'Mozilla/5.0' })
+    await recordRefreshReuse(db, { familyId: FAMILY, adminId: ADMIN_ID }, { ip: '203.0.113.7', userAgent: 'Mozilla/5.0' })
 
     expect(tables).toEqual(['auditEvent'])
     expect(rows).toEqual([
@@ -74,7 +75,7 @@ describe('recordRefreshReuse', () => {
   ])('stores %s as it is', async (_label, ip) => {
     const { db, rows } = fakeDb()
 
-    await recordRefreshReuse(db, { familyId: FAMILY, adminId: '1' }, { ip, userAgent: undefined })
+    await recordRefreshReuse(db, { familyId: FAMILY, adminId: ADMIN_ID }, { ip, userAgent: undefined })
 
     expect(rows[0]).toMatchObject({ ip })
   })
@@ -89,7 +90,7 @@ describe('recordRefreshReuse', () => {
   ])('stores NULL for %s, because the inet column would refuse it and the event would be lost', async (_label, ip) => {
     const { db, rows } = fakeDb()
 
-    await recordRefreshReuse(db, { familyId: FAMILY, adminId: '1' }, { ip, userAgent: undefined })
+    await recordRefreshReuse(db, { familyId: FAMILY, adminId: ADMIN_ID }, { ip, userAgent: undefined })
 
     expect(rows[0]).toMatchObject({ ip: null })
   })
@@ -98,9 +99,9 @@ describe('recordRefreshReuse', () => {
     const exact = 'a'.repeat(MAX_USER_AGENT_LENGTH)
     const { db, rows } = fakeDb()
 
-    await recordRefreshReuse(db, { familyId: FAMILY, adminId: '1' }, { ip: '', userAgent: exact })
-    await recordRefreshReuse(db, { familyId: FAMILY, adminId: '1' }, { ip: '', userAgent: `${exact}b` })
-    await recordRefreshReuse(db, { familyId: FAMILY, adminId: '1' }, { ip: '', userAgent: 'b'.repeat(5000) })
+    await recordRefreshReuse(db, { familyId: FAMILY, adminId: ADMIN_ID }, { ip: '', userAgent: exact })
+    await recordRefreshReuse(db, { familyId: FAMILY, adminId: ADMIN_ID }, { ip: '', userAgent: `${exact}b` })
+    await recordRefreshReuse(db, { familyId: FAMILY, adminId: ADMIN_ID }, { ip: '', userAgent: 'b'.repeat(5000) })
 
     expect(rows.map((row) => (row as { userAgent: string }).userAgent)).toEqual([
       exact,
@@ -112,7 +113,7 @@ describe('recordRefreshReuse', () => {
   it('stores an empty user agent as an empty string and an absent one as NULL', async () => {
     const { db, rows } = fakeDb()
 
-    await recordRefreshReuse(db, { familyId: FAMILY, adminId: '1' }, { ip: '', userAgent: '' })
+    await recordRefreshReuse(db, { familyId: FAMILY, adminId: ADMIN_ID }, { ip: '', userAgent: '' })
 
     expect(rows[0]).toMatchObject({ userAgent: '' })
   })
@@ -123,7 +124,7 @@ describe('recordRefreshReuse', () => {
     } as never
 
     await expect(
-      recordRefreshReuse(failing, { familyId: FAMILY, adminId: '1' }, { ip: '', userAgent: undefined })
+      recordRefreshReuse(failing, { familyId: FAMILY, adminId: ADMIN_ID }, { ip: '', userAgent: undefined })
     ).rejects.toThrow('the database is down')
   })
 })

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
+import { ADMIN_ID } from '@thedoctorweb_agency/qpanel-common/db/schema'
 import { sql } from 'kysely'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
@@ -92,7 +93,7 @@ describe('recordRefreshReuse, against the real table', () => {
   it('stores what it is given, with the address as an inet and the detail as an object', async () => {
     const familyId = randomUUID()
 
-    await recordRefreshReuse(db, { familyId, adminId: '1' }, { ip: '2001:db8::7', userAgent: 'agent/1' })
+    await recordRefreshReuse(db, { familyId, adminId: ADMIN_ID }, { ip: '2001:db8::7', userAgent: 'agent/1' })
 
     const rows = await db.selectFrom('auditEvent').selectAll().where('entityId', '=', familyId).execute()
 
@@ -103,7 +104,7 @@ describe('recordRefreshReuse, against the real table', () => {
       entityId: familyId,
       ip: '2001:db8::7',
       userAgent: 'agent/1',
-      detail: { adminId: '1' }
+      detail: { adminId: ADMIN_ID }
     })
     expect(Number(rows[0]?.id)).toBeGreaterThan(0)
     expect(rows[0]?.occurredAt).toBeInstanceOf(Date)
@@ -122,7 +123,7 @@ describe('recordRefreshReuse, against the real table', () => {
   it('stores NULL, and still writes the event, when there is no usable address', async () => {
     const familyId = randomUUID()
 
-    await recordRefreshReuse(db, { familyId, adminId: '1' }, { ip: '', userAgent: 'agent/2' })
+    await recordRefreshReuse(db, { familyId, adminId: ADMIN_ID }, { ip: '', userAgent: 'agent/2' })
 
     const [row] = await db.selectFrom('auditEvent').selectAll().where('entityId', '=', familyId).execute()
 
@@ -132,7 +133,7 @@ describe('recordRefreshReuse, against the real table', () => {
   it('cuts a user agent of any length to what the column is for', async () => {
     const familyId = randomUUID()
 
-    await recordRefreshReuse(db, { familyId, adminId: '1' }, { ip: '', userAgent: 'x'.repeat(100_000) })
+    await recordRefreshReuse(db, { familyId, adminId: ADMIN_ID }, { ip: '', userAgent: 'x'.repeat(100_000) })
 
     const [row] = await db.selectFrom('auditEvent').selectAll().where('entityId', '=', familyId).execute()
 

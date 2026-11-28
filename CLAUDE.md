@@ -86,7 +86,7 @@ import of both entry points, and `test/support/setupEnv.mts` loads the same file
 
 ## TODO(common)
 
-Marked `// TODO(common):` in the source; each is a candidate for qpanel-common 0.2.0.
+Marked `// TODO(common):` in the source; each is a candidate for a later qpanel-common release.
 
 - **Claims in the refresh hash.** `resolveRefreshSession` asks for `readClaims(adminId)`, so this service reads the `admin` row on
   every refresh and needs PostgreSQL for it. If login stored the claims in the refresh hash, the service would need PostgreSQL for

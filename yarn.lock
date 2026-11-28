@@ -1910,13 +1910,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@thedoctorweb_agency/qpanel-common@npm:^0.1.0":
-  version: 0.1.0
-  resolution: "@thedoctorweb_agency/qpanel-common@npm:0.1.0"
+"@thedoctorweb_agency/qpanel-common@npm:^0.2.0":
+  version: 0.2.0
+  resolution: "@thedoctorweb_agency/qpanel-common@npm:0.2.0"
   dependencies:
+    "@types/pg": "npm:^8.23.1"
     kysely: "npm:^0.29.9"
     pg: "npm:^8.23.1"
-  checksum: 10c0/fad5d1e308724431758735ab0fa598758d3d3038b7900b3c4af9275ee696948a66c58d0b42a3422ccfae265ff573eb65648d88db039ef349a355f32c3002b831
+  checksum: 10c0/4443f3bc252272404b80fb3d9d26799ca77b6634b942a90aacfd520fbae6ec41bc8604d1dc99d7783667b7fe8585eddaf796bfccc92cbeb1ecfe6f2538bd10fa
   languageName: node
   linkType: hard
 
@@ -4970,7 +4971,7 @@ __metadata:
     "@sentry/node": "npm:10.78.0"
     "@stryker-mutator/core": "npm:^10.1.1"
     "@stryker-mutator/vitest-runner": "npm:^10.1.1"
-    "@thedoctorweb_agency/qpanel-common": "npm:^0.1.0"
+    "@thedoctorweb_agency/qpanel-common": "npm:^0.2.0"
     "@types/keygrip": "npm:^1.0.6"
     "@types/koa": "npm:^3.0.3"
     "@types/koa-bodyparser": "npm:^4.3.13"

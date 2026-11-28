@@ -1,6 +1,8 @@
 import net from 'node:net'
 
+import { ADMIN_ID } from '@thedoctorweb_agency/qpanel-common/db/schema'
 import { RefreshRaceRetryError, RefreshRefusedError } from '@thedoctorweb_agency/qpanel-common/session/errors'
+import { KEYGRIP_ALGORITHM } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
 import { createKeyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
 import Keygrip from 'keygrip'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -16,7 +18,7 @@ const KEY = 'unit-test-only-signing-material-not-a-secret'
 const TOKEN = '27119032-9043-4a9f-bd4c-9d06fd576290'
 const FAMILY = '0b4f7b2e-8f55-4c1e-9d3a-6a1d2c7e9b10'
 const ENDPOINT = '/admin-authenticated-authorization'
-const keygrip = new Keygrip([KEY], 'sha512')
+const keygrip = new Keygrip([KEY], KEYGRIP_ALGORITHM)
 const cookie = `refresh_token=${TOKEN}; refresh_token.sig=${keygrip.sign(`refresh_token=${TOKEN}`)}`
 const REFRESH = JSON.stringify({ query: 'mutation { refresh { status accessToken } }' })
 
@@ -208,7 +210,7 @@ describe('introspection', () => {
 
 describe('refresh over HTTP', () => {
   it('answers the access token, and sets the new refresh cookie signed with the keys of the app', async () => {
-    lifecycle.resolveRefreshSession.mockResolvedValue({ adminId: '1' })
+    lifecycle.resolveRefreshSession.mockResolvedValue({ adminId: ADMIN_ID })
     lifecycle.rotateSession.mockResolvedValue({ accessToken: 'new-access', refreshToken: 'new-refresh' })
 
     const { server } = await serve()
@@ -250,7 +252,7 @@ describe('refresh over HTTP', () => {
     const answers = new Set<string>()
 
     for (const reason of ['missing', 'capReached', 'malformed'] as const) {
-      lifecycle.resolveRefreshSession.mockRejectedValueOnce(new RefreshRefusedError(reason, FAMILY, '1'))
+      lifecycle.resolveRefreshSession.mockRejectedValueOnce(new RefreshRefusedError(reason, FAMILY, ADMIN_ID))
 
       const response = await post(server, REFRESH, { cookie })
 
@@ -285,7 +287,7 @@ describe('refresh over HTTP', () => {
   })
 
   it('audits a replay with the address of the socket when the proxy is not trusted, and ignores X-Forwarded-For', async () => {
-    lifecycle.resolveRefreshSession.mockRejectedValue(new RefreshRefusedError('replayed', FAMILY, '1'))
+    lifecycle.resolveRefreshSession.mockRejectedValue(new RefreshRefusedError('replayed', FAMILY, ADMIN_ID))
 
     const { server, rows } = await serve({ trustProxy: false })
 
@@ -302,7 +304,7 @@ describe('refresh over HTTP', () => {
   })
 
   it('audits a replay with the forwarded address when the proxy is trusted', async () => {
-    lifecycle.resolveRefreshSession.mockRejectedValue(new RefreshRefusedError('replayed', FAMILY, '1'))
+    lifecycle.resolveRefreshSession.mockRejectedValue(new RefreshRefusedError('replayed', FAMILY, ADMIN_ID))
 
     const { server, rows } = await serve({ trustProxy: true })
 

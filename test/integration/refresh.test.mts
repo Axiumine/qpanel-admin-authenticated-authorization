@@ -1,3 +1,4 @@
+import { ADMIN_ID } from '@thedoctorweb_agency/qpanel-common/db/schema'
 import { hashSessionToken } from '@thedoctorweb_agency/qpanel-common/session/digest'
 import { RATE_LIMITS } from '@thedoctorweb_agency/qpanel-common/session/rateLimit'
 import { readAccessSession } from '@thedoctorweb_agency/qpanel-common/session/sessionData'
@@ -38,6 +39,7 @@ async function familyOf(refreshToken: string): Promise<string> {
 describe('a refresh, end to end', () => {
   it('rotates the pair: a new access token in the body, a new signed cookie, and the old pair retired', async () => {
     const login = await world.login()
+    const family = await familyOf(login.refreshToken)
     const answer = await world.refresh(url, { cookie: login.cookie, authorization: `Bearer access:${login.accessToken}` })
 
     expect(answer.status).toBe(200)
@@ -51,8 +53,9 @@ describe('a refresh, end to end', () => {
     expect(refreshTokenOf(next)).not.toBe(login.refreshToken)
     expect(JSON.stringify(answer.body)).not.toContain(refreshTokenOf(next))
 
-    // the new access token is a live session with the claims read from the account
-    expect(await accessOf(accessToken)).toEqual({ adminId: '1', email: ADMIN_EMAIL })
+    // the new access token is a live session with the claims read from the account, and the family of the login it came from
+    expect(family).not.toBe('')
+    expect(await accessOf(accessToken)).toEqual({ adminId: ADMIN_ID, familyId: family, email: ADMIN_EMAIL })
     // the old pair is gone, the access half through the header the call carried
     expect(await accessOf(login.accessToken)).toBeUndefined()
     expect(await world.run.cluster.exists(world.keys.session(`refresh:${login.refreshToken}`))).toBe(0)
@@ -68,7 +71,7 @@ describe('a refresh, end to end', () => {
   })
 
   it('carries the lineage through the rotation and never extends the cap', async () => {
-    const login = await world.login('1', true)
+    const login = await world.login(ADMIN_ID, true)
     const before = await world.run.cluster.hGetAll(world.keys.session(`refresh:${login.refreshToken}`))
     const answer = await world.refresh(url, { cookie: login.cookie })
     const after = await world.run.cluster.hGetAll(world.keys.session(`refresh:${refreshTokenOf(world.cookieFrom(answer))}`))
@@ -76,7 +79,7 @@ describe('a refresh, end to end', () => {
     expect(after['familyId']).toBe(before['familyId'])
     expect(after['originalLogin']).toBe(before['originalLogin'])
     expect(after['sessionCapDays']).toBe('30')
-    expect(after['adminId']).toBe('1')
+    expect(after['adminId']).toBe(ADMIN_ID)
 
     // the key lives for what is left of the cap, measured from the first login, and not for a fresh 30 days
     const ttl = await world.run.cluster.ttl(world.keys.session(`refresh:${refreshTokenOf(world.cookieFrom(answer))}`))
@@ -87,7 +90,7 @@ describe('a refresh, end to end', () => {
   })
 
   it('gives the default session a one-day cap and keeps it', async () => {
-    const login = await world.login('1', false)
+    const login = await world.login(ADMIN_ID, false)
     const answer = await world.refresh(url, { cookie: login.cookie })
     const ttl = await world.run.cluster.ttl(world.keys.session(`refresh:${refreshTokenOf(world.cookieFrom(answer))}`))
 
@@ -213,7 +216,7 @@ describe('a token presented twice', () => {
       entityType: 'session_family',
       entityId: familyId,
       userAgent: 'stolen-token-client/1.0',
-      detail: { adminId: '1' }
+      detail: { adminId: ADMIN_ID }
     })
     expect(rows[0]?.ip).toMatch(/(^|:)127\.0\.0\.1$/)
     expect(Math.abs((rows[0]?.occurredAt.getTime() ?? 0) - Date.now())).toBeLessThan(60_000)

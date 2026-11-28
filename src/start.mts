@@ -1,6 +1,6 @@
 import { redisClient, RedisConnect, RedisDisconnect } from '@axiumine/koa-utils/dataSources/Redis'
 import { createDatabase } from '@thedoctorweb_agency/qpanel-common/db/createDatabase'
-import { readKek, readKeygrip } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
+import { KEYGRIP_ALGORITHM, readKek, readKeygrip } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
 import { createKeyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
 import type { SessionStore } from '@thedoctorweb_agency/qpanel-common/session/sessionData'
 import Keygrip from 'keygrip'
@@ -62,7 +62,7 @@ export async function start(env: NodeJS.ProcessEnv = process.env, report: Report
     await RedisConnect()
 
     // TODO(common): the key set is read once, here, so a Keygrip rotation reaches this service at its next restart. A reload on a
-    // timer or on a version bump belongs with the helpers that read the record. qpanel-common 0.2.0.
+    // timer or on a version bump belongs with the helpers that read the record. A later qpanel-common.
     const record = await readKeygrip(redis, keys, kek)
 
     await sql`select 1`.execute(db)
@@ -72,7 +72,7 @@ export async function start(env: NodeJS.ProcessEnv = process.env, report: Report
       keys,
       keygrip: new Keygrip(
         record.keys.map((key) => key.material),
-        'sha512'
+        KEYGRIP_ALGORITHM
       ),
       readClaims: createReadClaims(db),
       db,

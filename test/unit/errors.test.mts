@@ -1,3 +1,4 @@
+import { ADMIN_ID } from '@thedoctorweb_agency/qpanel-common/db/schema'
 import {
   RateLimitError,
   RefreshRaceRetryError,
@@ -87,7 +88,7 @@ describe('failRefresh: a rate limit and a lost race', () => {
 describe('failRefresh: a refused refresh token', () => {
   it('audits a replay, once, as the session family, and answers 498', async () => {
     const { deps, rows, report } = setup()
-    const error = await thrown(new RefreshRefusedError('replayed', FAMILY, '1'), deps)
+    const error = await thrown(new RefreshRefusedError('replayed', FAMILY, ADMIN_ID), deps)
 
     expect(statusOf(error)).toBe(498)
     expect(rows).toEqual([
@@ -119,7 +120,7 @@ describe('failRefresh: a refused refresh token', () => {
     'answers 498 for %s and writes no audit row',
     async (reason) => {
       const { deps, rows, report } = setup()
-      const error = await thrown(new RefreshRefusedError(reason, FAMILY, '1'), deps)
+      const error = await thrown(new RefreshRefusedError(reason, FAMILY, ADMIN_ID), deps)
 
       expect(statusOf(error)).toBe(498)
       expect(rows).toEqual([])
@@ -140,7 +141,7 @@ describe('failRefresh: a refused refresh token', () => {
     const answers = []
 
     for (const reason of reasons) {
-      const error = await thrown(new RefreshRefusedError(reason, FAMILY, '1'))
+      const error = await thrown(new RefreshRefusedError(reason, FAMILY, ADMIN_ID))
 
       answers.push({ message: error.message, extensions: error.extensions })
     }
@@ -155,7 +156,7 @@ describe('failRefresh: a refused refresh token', () => {
   it('reports a failed audit write, with its own words, and still answers 498: the lineage is already revoked', async () => {
     const auditFailure = new Error('connection refused')
     const { deps, report } = setup(() => Promise.reject(auditFailure))
-    const error = await thrown(new RefreshRefusedError('replayed', FAMILY, '1'), deps)
+    const error = await thrown(new RefreshRefusedError('replayed', FAMILY, ADMIN_ID), deps)
 
     expect(statusOf(error)).toBe(498)
     expect(report).toHaveBeenCalledTimes(1)

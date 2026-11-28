@@ -30,7 +30,7 @@ const REMOVED_KEYS: ReadonlySet<string> = new Set([
  * Removes every `REMOVED_KEYS` entry (and every header the SDK turns into a span attribute) from a Sentry event, in place,
  * however deep it sits, and answers the same event. The request body, the cookies and the user are removed whole.
  *
- * TODO(common): the blueprint shares this as `sentryBeforeSend` of its common package. qpanel-common 0.2.0 should carry one
+ * TODO(common): the blueprint shares this as `sentryBeforeSend` of its common package. a later qpanel-common should carry one
  * for the four services, with the blueprint's exhaustive key list and tests; this is the minimum that keeps a token out.
  */
 export function scrubSentryEvent<TEvent extends object>(event: TEvent): TEvent {

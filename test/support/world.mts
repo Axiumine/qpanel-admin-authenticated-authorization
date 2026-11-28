@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 
-import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import { readKek, readKeygrip, seedKeygrip } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
+import { ADMIN_ID, type Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import { KEYGRIP_ALGORITHM, readKek, readKeygrip, seedKeygrip } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
 import { createKeyspace, type Keyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
 import { createSession } from '@thedoctorweb_agency/qpanel-common/session/lifecycle'
 import type { SessionStore } from '@thedoctorweb_agency/qpanel-common/session/sessionData'
@@ -72,7 +72,7 @@ export async function openWorld(): Promise<World> {
   const record = await readKeygrip(store, keys, readKek(kekText))
   const keygrip = new Keygrip(
     record.keys.map((key) => key.material),
-    'sha512'
+    KEYGRIP_ALGORITHM
   )
   const db = openTestDatabase()
   const report = vi.fn<Report>()
@@ -90,7 +90,7 @@ export async function openWorld(): Promise<World> {
     keygrip,
     report,
     signedCookie,
-    login: async (adminId = '1', rememberMe = false) => {
+    login: async (adminId = ADMIN_ID, rememberMe = false) => {
       const tokens = await createSession(store, keys, { adminId, claims: { email: ADMIN_EMAIL }, rememberMe })
 
       return { ...tokens, cookie: signedCookie(tokens.refreshToken) }

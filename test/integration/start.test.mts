@@ -1,4 +1,5 @@
 import { redisClient } from '@axiumine/koa-utils/dataSources/Redis'
+import { ADMIN_ID } from '@thedoctorweb_agency/qpanel-common/db/schema'
 import { RefreshRefusedError } from '@thedoctorweb_agency/qpanel-common/session/errors'
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
@@ -154,7 +155,7 @@ describe('start, against the real datastores', () => {
 
 describe('the real SQL of the claims read', () => {
   it('runs against the real admin table: an email when the row exists, the refusal of an expired token when it does not', async () => {
-    const outcome = await createReadClaims(world.db)('1').then(
+    const outcome = await createReadClaims(world.db)(ADMIN_ID).then(
       (claims) => ({ claims }),
       (error: unknown) => ({ error })
     )

@@ -1,3 +1,4 @@
+import { KEYGRIP_ALGORITHM } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
 import { GraphQLError } from 'graphql'
 import Keygrip from 'keygrip'
 import { describe, expect, it } from 'vitest'
@@ -31,39 +32,39 @@ function statusOf(action: () => unknown): number | undefined {
 
 describe('readRefreshToken', () => {
   it('answers the prefixed token of a cookie pair signed by the current key', () => {
-    const keys = new Keygrip([KEY_NEW], 'sha512')
+    const keys = new Keygrip([KEY_NEW], KEYGRIP_ALGORITHM)
 
     expect(readRefreshToken(ctx(signed(keys)), keys)).toBe(`refresh:${TOKEN}`)
   })
 
   it('still accepts a cookie signed by an older key of the set', () => {
-    const before = new Keygrip([KEY_OLD], 'sha512')
-    const after = new Keygrip([KEY_NEW, KEY_OLD], 'sha512')
+    const before = new Keygrip([KEY_OLD], KEYGRIP_ALGORITHM)
+    const after = new Keygrip([KEY_NEW, KEY_OLD], KEYGRIP_ALGORITHM)
 
     expect(readRefreshToken(ctx(signed(before)), after)).toBe(`refresh:${TOKEN}`)
   })
 
   it('answers 412 for a request with no Cookie header', () => {
-    expect(statusOf(() => readRefreshToken(ctx(undefined), new Keygrip([KEY_NEW], 'sha512')))).toBe(412)
+    expect(statusOf(() => readRefreshToken(ctx(undefined), new Keygrip([KEY_NEW], KEYGRIP_ALGORITHM)))).toBe(412)
   })
 
   it('answers 499 for a request whose cookies are not the refresh pair', () => {
-    expect(statusOf(() => readRefreshToken(ctx('other=1'), new Keygrip([KEY_NEW], 'sha512')))).toBe(499)
+    expect(statusOf(() => readRefreshToken(ctx('other=1'), new Keygrip([KEY_NEW], KEYGRIP_ALGORITHM)))).toBe(499)
   })
 
   it('answers 499 for a token with no signature', () => {
-    expect(statusOf(() => readRefreshToken(ctx(`refresh_token=${TOKEN}`), new Keygrip([KEY_NEW], 'sha512')))).toBe(499)
+    expect(statusOf(() => readRefreshToken(ctx(`refresh_token=${TOKEN}`), new Keygrip([KEY_NEW], KEYGRIP_ALGORITHM)))).toBe(499)
   })
 
   it('answers 401 for a signature no key of the set made', () => {
-    const keys = new Keygrip([KEY_NEW], 'sha512')
-    const stranger = new Keygrip([KEY_OLD], 'sha512')
+    const keys = new Keygrip([KEY_NEW], KEYGRIP_ALGORITHM)
+    const stranger = new Keygrip([KEY_OLD], KEYGRIP_ALGORITHM)
 
     expect(statusOf(() => readRefreshToken(ctx(signed(stranger)), keys))).toBe(401)
   })
 
   it('answers 401 for a token that was changed after it was signed', () => {
-    const keys = new Keygrip([KEY_NEW], 'sha512')
+    const keys = new Keygrip([KEY_NEW], KEYGRIP_ALGORITHM)
     const cookie = signed(keys).replace(TOKEN, '00000000-0000-4000-8000-000000000000')
 
     expect(statusOf(() => readRefreshToken(ctx(cookie), keys))).toBe(401)

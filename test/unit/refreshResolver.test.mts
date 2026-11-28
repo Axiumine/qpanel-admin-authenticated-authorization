@@ -1,4 +1,6 @@
+import { ADMIN_ID } from '@thedoctorweb_agency/qpanel-common/db/schema'
 import { RateLimitError, RefreshRefusedError } from '@thedoctorweb_agency/qpanel-common/session/errors'
+import { KEYGRIP_ALGORITHM } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
 import { createKeyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
 import { graphql, GraphQLError, printSchema } from 'graphql'
 import Keygrip from 'keygrip'
@@ -17,11 +19,11 @@ const KEY = 'unit-test-only-signing-material-not-a-secret'
 const TOKEN = '27119032-9043-4a9f-bd4c-9d06fd576290'
 const ACCESS = '5b0c2b7e-3f0c-4a64-8f51-0d6f2b9a7c11'
 const FAMILY = '0b4f7b2e-8f55-4c1e-9d3a-6a1d2c7e9b10'
-const keygrip = new Keygrip([KEY], 'sha512')
+const keygrip = new Keygrip([KEY], KEYGRIP_ALGORITHM)
 const cookie = `refresh_token=${TOKEN}; refresh_token.sig=${keygrip.sign(`refresh_token=${TOKEN}`)}`
 
 const SESSION = {
-  adminId: '1',
+  adminId: ADMIN_ID,
   familyId: FAMILY,
   originalLogin: '1',
   sessionCapDays: '1',
@@ -221,7 +223,7 @@ describe('the refresh resolver, failure', () => {
   it('audits a replay with the address and the user agent of the request that presented the old token', async () => {
     const f = fixture({ cookie, 'user-agent': 'Mozilla/5.0 (replayer)' })
 
-    lifecycle.resolveRefreshSession.mockRejectedValue(new RefreshRefusedError('replayed', FAMILY, '1'))
+    lifecycle.resolveRefreshSession.mockRejectedValue(new RefreshRefusedError('replayed', FAMILY, ADMIN_ID))
 
     expect(status(await failedWith(f))).toBe(498)
     expect(f.rows).toEqual([

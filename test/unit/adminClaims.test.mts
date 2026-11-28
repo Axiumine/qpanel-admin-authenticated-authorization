@@ -1,3 +1,4 @@
+import { ADMIN_ID } from '@thedoctorweb_agency/qpanel-common/db/schema'
 import { RefreshRefusedError } from '@thedoctorweb_agency/qpanel-common/session/errors'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -30,7 +31,7 @@ describe('createReadClaims', () => {
   it('reads the email of the admin row by id and answers it as the only claim', async () => {
     const { db, calls } = fakeDb({ email: 'admin@example.test' })
 
-    await expect(createReadClaims(db)('1')).resolves.toEqual({ email: 'admin@example.test' })
+    await expect(createReadClaims(db)(ADMIN_ID)).resolves.toEqual({ email: 'admin@example.test' })
     expect(calls).toEqual([
       ['selectFrom', 'admin'],
       ['select', 'email'],
@@ -40,7 +41,7 @@ describe('createReadClaims', () => {
 
   it('refuses a session whose admin row is gone, with the answer an expired token gets', async () => {
     const { db } = fakeDb(undefined)
-    const error: unknown = await createReadClaims(db)('1').catch((caught: unknown) => caught)
+    const error: unknown = await createReadClaims(db)(ADMIN_ID).catch((caught: unknown) => caught)
 
     expect(error).toBeInstanceOf(RefreshRefusedError)
     expect((error as RefreshRefusedError).reason).toBe('missing')

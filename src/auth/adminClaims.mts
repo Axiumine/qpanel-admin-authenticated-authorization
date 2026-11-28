@@ -15,7 +15,7 @@ export type ReadClaims = (adminId: string) => Promise<SessionClaims>
  * caller learns nothing about which check failed. `admin.id` is a `smallint` with `CHECK (id = 1)`, so the singleton is `1`.
  */
 // TODO(common): store the claims in the refresh hash at login, so that `resolveRefreshSession` needs no `readClaims` and this service no
-// PostgreSQL read (it would keep the database for the audit write alone). qpanel-common 0.2.0.
+// PostgreSQL read (it would keep the database for the audit write alone). A later qpanel-common.
 export function createReadClaims(db: Pick<Kysely<Database>, 'selectFrom'>): ReadClaims {
   return async (adminId) => {
     // Up to four digits: `admin.id` is a `smallint` and the singleton is `1`, so a longer string is no id this system ever wrote,
