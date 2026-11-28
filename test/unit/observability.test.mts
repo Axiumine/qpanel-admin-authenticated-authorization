@@ -1,6 +1,5 @@
 import * as Sentry from '@sentry/node'
 import { ADMIN_ID } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import { scrubSentryEvent } from '@thedoctorweb_agency/qpanel-common/observability/sentry'
 import { RefreshRefusedError } from '@thedoctorweb_agency/qpanel-common/session/errors'
 import { KEYGRIP_ALGORITHM } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
 import { createKeyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
@@ -59,13 +58,9 @@ const SAID_NOTHING = {
 }
 
 describe('withholdText', () => {
-  it('replaces every exception message and drops every other text, keeping the class and the frames', () => {
+  it('replaces every exception message and drops every other text, the request and the user, keeping the class and the frames', () => {
     expect(WITHHELD).toBe('[Filtered]')
-    expect(withholdText(talkativeEvent())).toStrictEqual({
-      ...SAID_NOTHING,
-      request: { url: 'https://host.test/x' },
-      user: { id: 'Tr0ub4dor' }
-    })
+    expect(withholdText(talkativeEvent())).toStrictEqual(SAID_NOTHING)
   })
 
   it('adds no exception to an event without one, and leaves the event it was given alone', () => {
@@ -102,7 +97,6 @@ describe('startSentry', () => {
         dsn: DSN,
         environment: 'staging',
         integrations: [{ name: 'Http' }, { name: 'OnUnhandledRejection' }],
-        beforeSendTransaction: scrubSentryEvent,
         enableLogs: false,
         enableMetrics: false
       })
@@ -119,6 +113,16 @@ describe('what is sent', () => {
     const [[options]] = sentry.init.mock.calls as unknown as [[{ beforeSend: (event: Sentry.ErrorEvent) => unknown }]]
 
     expect(options.beforeSend(talkativeEvent())).toStrictEqual(SAID_NOTHING)
+  })
+
+  it('is never a transaction', () => {
+    const sentry = fakeSentry()
+
+    startSentry({ DSN, NODE_ENV: 'staging' }, sentry as unknown as SentryApi)
+
+    const [[options]] = sentry.init.mock.calls as unknown as [[{ beforeSendTransaction: (event: unknown) => unknown }]]
+
+    expect(options.beforeSendTransaction({ type: 'transaction', transaction: 'POST /' })).toBeNull()
   })
 })
 

@@ -113,10 +113,10 @@ not the one that wrapped it), or when PostgreSQL does not answer.
 Every unexpected failure (a masked `500`, an audit row that could not be written, an idle PostgreSQL client, an uncaught exception or
 rejection, a failed boot or shutdown) is logged and, with a `DSN`, sent to Sentry. The refusals of a refresh (`4xx`) are not sent. The
 options and the scrubber are qpanel-common's (`observability/sentry`), and `src/observability.mts` takes the text out of every error
-event first: **no exception message, message, extra or breadcrumb leaves the service**, only the class of the error, the stack frames
-and the runtime. The service adds no tag, extra or request data. koa-utils reports its Redis client's connection errors through the
-same SDK, so they lose their text too. `NODE_ENV` is the Sentry environment. A process about to exit waits at most 2 s for the
-events still held. Without a `DSN`, Sentry is not started and nothing is sent.
+event first: **no exception message, message, extra, breadcrumb, request, user or transaction leaves the service**, only the class of
+the error, the stack frames and the runtime. The service adds no tag, extra or request data. koa-utils reports its Redis client's
+connection errors through the same SDK, so they lose their text too. `NODE_ENV` is the Sentry environment. A process about to exit
+waits at most 2 s for the events still held. Without a `DSN`, Sentry is not started and nothing is sent.
 
 An error nothing caught (a rejection or an exception, also while the modules load) ends the process with exit 1, with a `DSN` or
 without: one line, `[error] unhandled rejection:` or `[error] uncaught exception:` with its class, never its message or stack, then

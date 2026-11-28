@@ -6,8 +6,9 @@ export const WITHHELD = '[Filtered]'
 
 // TODO(common): move `withholdText` into qpanel-common (`observability/sentry`), in place of every service's copy.
 /**
- * An event without anything an error or a library said in words: no message of an exception, no message, extra or breadcrumb.
- * What is left says what kind of failure it was and where: the exception's class, the stack frames, the runtime.
+ * An event without anything an error or a library said in words, and without the request and the user: no message of an
+ * exception, no message, extra or breadcrumb. What is left says what kind of failure it was and where: the exception's class, the
+ * stack frames, the runtime (parent ADR-028).
  *
  * ⚠️ **qPanel is a credential vault, so no error text is sent.** A message can quote whatever the service was handed, and
  * qpanel-common's scrubber removes only what has a name or a shape it knows: a bare password has neither.
@@ -20,6 +21,8 @@ export function withholdText(event: Sentry.ErrorEvent): Sentry.ErrorEvent {
   delete sent.logentry
   delete sent.extra
   delete sent.breadcrumbs
+  delete sent.request
+  delete sent.user
   if (values !== undefined) sent.exception = { values: values.map((exception) => ({ ...exception, value: WITHHELD })) }
 
   return sent
@@ -49,6 +52,8 @@ export function startSentry(env: NodeJS.ProcessEnv, sentry: SentryApi): void {
   sentry.init({
     ...options,
     integrations: [...options.integrations, quietRejections],
-    beforeSend: (event) => options.beforeSend(withholdText(event))
+    beforeSend: (event) => options.beforeSend(withholdText(event)),
+    // No tracing: `SENTRY_TRACES_SAMPLE_RATE` alone would turn it on, and `withholdText` never reads a transaction.
+    beforeSendTransaction: () => null
   })
 }
