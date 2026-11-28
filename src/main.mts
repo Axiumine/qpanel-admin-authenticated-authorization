@@ -2,27 +2,13 @@ import './loadEnv.mts'
 
 import * as Sentry from '@sentry/node'
 
-import {
-  bootFailureMessage,
-  gracefulShutdown,
-  listeningMessage,
-  onUncaughtException,
-  onUnhandledRejection,
-  type ProcessDeps
-} from './processHandlers.mts'
-import { reportError } from './report.mts'
+import { bootFailureMessage, createProcessDeps, gracefulShutdown, listeningMessage } from './processHandlers.mts'
 import { start } from './start.mts'
 
 // The process entry point: wiring and nothing else. Every decision it makes lives in a module that is tested. It is the one
-// file besides `instrument.mts` that coverage-exempt.txt names.
-const deps: ProcessDeps = {
-  exit: (code) => process.exit(code),
-  report: reportError,
-  flush: () => Sentry.flush(2000)
-}
-
-process.on('unhandledRejection', (reason) => void onUnhandledRejection(reason, deps))
-process.on('uncaughtException', (error) => void onUncaughtException(error, deps))
+// file besides `instrument.mts` that coverage-exempt.txt names. `instrument.mts` has already installed the handlers of what
+// nothing catches.
+const deps = createProcessDeps(process, Sentry)
 
 try {
   const service = await start()

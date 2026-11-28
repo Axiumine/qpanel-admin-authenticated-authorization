@@ -1,5 +1,12 @@
+import type { EventEmitter } from 'node:events'
+
+import type * as Sentry from '@sentry/node'
+
 import { ENDPOINT } from './config.mts'
-import type { Report } from './report.mts'
+import { type Report, reportError } from './report.mts'
+
+/** How long a process about to exit waits for the Sentry events it still holds. */
+export const FLUSH_TIMEOUT_MS = 2000
 
 /** What the handlers need of the process, injected: `main.mts` passes the real ones, a test passes recorders. */
 export interface ProcessDeps {
@@ -7,7 +14,25 @@ export interface ProcessDeps {
   exit(code: number): void
   report: Report
   /** Waits for Sentry to send what it holds: nothing survives `process.exit()`, so an event reported just before it would be lost. */
-  flush(): Promise<unknown>
+  flush(): PromiseLike<unknown>
+}
+
+/** `ProcessDeps` over the process and the SDK: both entry points build theirs here. */
+export function createProcessDeps(target: Pick<NodeJS.Process, 'exit'>, sdk: Pick<typeof Sentry, 'flush'>): ProcessDeps {
+  return {
+    exit: (code) => target.exit(code),
+    report: reportError,
+    flush: () => sdk.flush(FLUSH_TIMEOUT_MS)
+  }
+}
+
+/**
+ * Takes over what nothing caught, on `emitter` (the process): `onUnhandledRejection` and `onUncaughtException`, with a `DSN` or
+ * without. Call it before anything that can fail.
+ */
+export function watchUncaught(emitter: Pick<EventEmitter, 'on'>, deps: ProcessDeps): void {
+  emitter.on('unhandledRejection', (reason: unknown) => void onUnhandledRejection(reason, deps))
+  emitter.on('uncaughtException', (error: unknown) => void onUncaughtException(error, deps))
 }
 
 /** The line printed once the port is bound. `*` is accurate: the server binds every interface. */

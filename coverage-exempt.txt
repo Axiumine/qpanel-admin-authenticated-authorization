@@ -15,7 +15,8 @@
 src/main.mts
 
 # Loaded by `node --import`, before any module the SDK wraps. It hands the process environment and the SDK to startSentry (in
-# src/observability.mts, covered and mutated). Same reason as main.mts.
+# src/observability.mts) and the process to watchUncaught (in src/processHandlers.mts), both covered and mutated. Same reason as
+# main.mts.
 src/instrument.mts
 
 # The same, for the mutation gate's infrastructure check: it hands its arguments to scripts/mutation-infra.mjs, which IS covered,

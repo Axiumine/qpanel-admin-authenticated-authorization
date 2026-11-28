@@ -117,6 +117,10 @@ connection credentials are removed from what an error says. koa-utils reports it
 SDK. `NODE_ENV` is the Sentry environment. A process about to exit waits at most 2 s for the events still held. Without a `DSN`,
 Sentry is not started and nothing is sent.
 
+An error nothing caught (a rejection or an exception, also while the modules load) ends the process with exit 1, with a `DSN` or
+without: one line, `[error] unhandled rejection:` or `[error] uncaught exception:` with its class, never its message or stack, then
+the flush. `instrument.mts` installs the handlers (`watchUncaught`), and the SDK's own print nothing.
+
 ## Run
 
 Needs Node 26.13.1, Yarn 4 (`corepack enable`), the environment's Redis user and PostgreSQL roles, and a seeded Keygrip record
