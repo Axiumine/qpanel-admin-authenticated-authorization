@@ -31,9 +31,12 @@ found to be `refresh`.
 class name or a message to any answer.
 
 ⚠️ **Nothing that reveals a token goes anywhere.** Not the log (`reportError` prints the error's class and what failed, never a
-message), not Sentry (`src/sentryOptions.mts` collects no cookie, header, body or address, and scrubs what the SDK collects anyway),
+message), not Sentry (no error text, request, user or transaction leaves: `withholdText` in `src/observability.mts`, then qpanel-common's scrubber),
 not the audit row (`detail` is `{"adminId"}`, `entity_id` is the family id, which is a random UUID). Semgrep's `qpanel-no-log-credential`
 and `qpanel-no-credential-in-error` fail the build on the obvious mistakes.
+
+⚠️ **A process error is one line.** `src/instrument.mts` installs `watchUncaught` first: one line with the error's name, events flushed,
+exit 1. The SDK's rejection mode stays `'none'`, and Apollo keeps `stopOnTerminationSignals: false`.
 
 ⚠️ **The `admin` table is read, never written.** `createReadClaims` is the one place that touches it, with a `SELECT email`. The
 integration tests never write it either: the end-to-end tests inject the claims, and the real SQL is proved by a read that accepts
@@ -99,8 +102,7 @@ Marked `// TODO(common):` in the source; each is a candidate for a later qpanel-
 - **Claims in the refresh hash.** `resolveRefreshSession` asks for `readClaims(adminId)`, so this service reads the `admin` row on
   every refresh and needs PostgreSQL for it. If login stored the claims in the refresh hash, the service would need PostgreSQL for
   the audit write alone.
-- **The Sentry scrubber** (`src/sentryOptions.mts`) is the minimum that keeps a token out; the blueprint shares a far fuller one
-  (`sentryBeforeSend`) with its own tests.
+- **`withholdText`** (`src/observability.mts`) is copied in the four services; it belongs in qpanel-common's `observability/sentry`.
 - **A live Keygrip reload.** The key set is read once, at boot, so a rotation reaches this service at its next restart.
 
 ## Version control
