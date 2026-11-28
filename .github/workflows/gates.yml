@@ -30,11 +30,11 @@
 # are those of its `redis/bootstrap-acl.sh`: keep them in step by hand. Docker is allowed in CI for exactly this (throwaway test
 # datastores). Every password below is a throwaway one, made up for datastores that exist for the length of this job.
 #
-# ⚠️ The PostgreSQL side is `ci/bootstrap.sql` and `ci/schema.sql`, made by hand, and not qpanel-db-setup's `sql/bootstrap.sql` and
-# migrations: that repository is private and the runner does not check it out. They create the two roles, the database, the `qpanel`
-# schema and the two tables this service touches (`admin`, `audit_event`). `test/integration/auditSchema.test.mts` asserts what the
-# service relies on, and it runs on the workstation against the real migrated database as well, so a drift between the copy and the
-# migrations fails there first.
+# ⚠️ The PostgreSQL side is qpanel-db-setup's own, installed as a devDependency (the private npm package of ADR-022, which the
+# runner's read-only npm token can fetch): its `sql/bootstrap.sql` as the container's superuser, then its bin's `migrate up --test` as
+# `qpanel_test_migrator`. The schema is the real one, every table and every migration, and there is no hand copy of it in this repo.
+# A new migration reaches this job only after a release of qpanel-db-setup and a range bump here, like qpanel-common.
+# `test/integration/auditSchema.test.mts` still asserts what this service relies on, in CI and on the workstation alike.
 #
 # ⚠️ Coverage runs in full here: the datastores are what `yarn test:cov` needs, so the package declares no `test:unit` and no
 # `test:mutation:ci`, and neither weaker gate below ever runs.
@@ -136,26 +136,20 @@ jobs:
         run: yarn install --immutable
 
       # ---------------------------------------------------------------------------------------
-      # PostgreSQL: ci/bootstrap.sql as the superuser, then ci/schema.sql as the migrator.
+      # PostgreSQL: qpanel-db-setup's sql/bootstrap.sql as the superuser, then its migrations as the test migrator.
       #
       # Through `docker exec -i <container> psql … -f -` with the file on stdin: the runner host may have no psql, and the
-      # container's own client is the matching version anyway. Both connect over the container's local socket. The passwords come
-      # from the job env as references, so they never sit on a line of their own in this file.
+      # container's own client is the matching version anyway. It connects over the container's local socket. The passwords come
+      # from the job env as references, so they never sit on a line of their own in this file. `-v env=test` makes the database
+      # `qpanel_test` and the roles `qpanel_test_migrator` and `qpanel_test_app`, the ones the integration tests expect.
       # ---------------------------------------------------------------------------------------
-      - name: Bootstrap PostgreSQL (ci/bootstrap.sql)
+      - name: Bootstrap PostgreSQL (qpanel-db-setup sql/bootstrap.sql, env=test)
         if: steps.scaffold.outputs.present == 'true'
         run: >-
           docker exec -i ${{ job.services.postgres.id }}
-          psql -U postgres -v ON_ERROR_STOP=1
+          psql -U postgres -v ON_ERROR_STOP=1 -v env=test
           -v migrator_password="$CI_MIGRATOR_PASSWORD" -v app_password="$CI_APP_PASSWORD"
-          -f - < ci/bootstrap.sql
-
-      - name: Create the two tables this service touches (ci/schema.sql)
-        if: steps.scaffold.outputs.present == 'true'
-        run: >-
-          docker exec -i ${{ job.services.postgres.id }}
-          psql -U qpanel_test_migrator -d qpanel_test -v ON_ERROR_STOP=1
-          -f - < ci/schema.sql
+          -f - < node_modules/@thedoctorweb_agency/qpanel-db-setup/sql/bootstrap.sql
 
       # The app role's URL of the throwaway PostgreSQL, for every step below: the integration tests and Stryker read it from the
       # environment. The password is the job's own throwaway one, and the published port is only known here.
@@ -165,6 +159,15 @@ jobs:
           PG_PORT: ${{ job.services.postgres.ports['5432'] }}
         run: |
           echo "DATABASE_URL_TEST=postgresql://qpanel_test_app:${CI_APP_PASSWORD}@127.0.0.1:${PG_PORT}/qpanel_test?sslmode=disable" >> "$GITHUB_ENV"
+
+      # Every migration, as the test migrator: the bin finds them inside the installed package, not under this checkout. The
+      # migrator's URL is set on this step alone, so nothing after it, the tests included, ever holds a migrator (as on the
+      # workstation, where the tests are only given the app role).
+      - name: Apply the migrations (qpanel-db-setup migrate up --test)
+        if: steps.scaffold.outputs.present == 'true'
+        env:
+          DATABASE_MIGRATOR_URL_TEST: postgresql://qpanel_test_migrator:${{ env.CI_MIGRATOR_PASSWORD }}@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/qpanel_test?sslmode=disable
+        run: yarn qpanel-db-setup migrate up --test
 
       # ---------------------------------------------------------------------------------------
       # Redis: a three-master cluster for test/integration/, then the qpanel_dev user the tests connect as.

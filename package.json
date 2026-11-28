@@ -44,6 +44,7 @@
     "@eslint/js": "^10.0.1",
     "@stryker-mutator/core": "^10.1.1",
     "@stryker-mutator/vitest-runner": "^10.1.1",
+    "@thedoctorweb_agency/qpanel-db-setup": "^0.1.0",
     "@types/keygrip": "^1.0.6",
     "@types/koa": "^3.0.3",
     "@types/koa-bodyparser": "^4.3.13",

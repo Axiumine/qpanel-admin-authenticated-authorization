@@ -76,11 +76,12 @@ import of both entry points, and `test/support/setupEnv.mts` loads the same file
 - **`package.json` has one `resolutions` entry**: Apollo Server 5.5.2 declares `@graphql-tools/utils` as `>=12.0.0 <12.0.2`, a range that
   excludes the release fixing CVE-2026-114604 (a HIGH, which blocks `pre-push`'s trivy gate). The entry points that one range at
   `^12.1.0`, which the rest of the tree already uses. Drop it when an Apollo release lifts its cap.
-- **`ci/schema.sql` is a hand copy** of two migrations of a repo the runner cannot reach. Change it in the same piece of work as the
-  migration (README, §CI).
+- **CI builds `qpanel_test` from `@thedoctorweb_agency/qpanel-db-setup`**, a devDependency: its `sql/bootstrap.sql`, then `yarn qpanel-db-setup
+  migrate up --test` (README, §CI). A new migration reaches this repo's CI by a release of that package and a range bump here. Never
+  copy a table or a role into this repo, and never give the tests a migrator URL: the job sets it on the migrate step alone.
 - **The Qodana gate needs `QODANA_TOKEN` in this repo's `.env`** (see `env.example`). Without it `pre-commit` and `pre-push` block;
   `SKIP_QODANA=1` skips that gate only. Never read or print `.env`. `qodana.yaml` allows `AGPL-3.0-or-later` for
-  `@thedoctorweb_agency/qpanel-common` and `@axiumine/koa-utils`, for those licences only.
+  `@thedoctorweb_agency/qpanel-common`, `@thedoctorweb_agency/qpanel-db-setup` and `@axiumine/koa-utils`, for those licences only.
 - **`semgrep` is native here**, and the trivy gate needs a writable cache: if `~/.cache/trivy/db` is owned by root, run it with
   `TRIVY_CACHE_DIR` pointing elsewhere.
 

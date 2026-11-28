@@ -9,9 +9,9 @@ import { openTestDatabase, type TestDatabase } from '../support/postgres.mts'
 
 /**
  * The part of the schema this service depends on, asserted against the real test database. It runs wherever the suite runs: on the
- * workstation against the database `qpanel-db-setup` migrated, and in CI against `ci/schema.sql`, which is a copy of the two tables
- * made by hand because the migrations live in a private repository the runner does not check out. A test that passes on both is what
- * keeps the copy honest: if a migration changes `audit_event` or `admin` in a way that matters here, the workstation run fails first.
+ * workstation against the database `qpanel-db-setup` migrated, and in CI against the one the job builds from the same package
+ * (`sql/bootstrap.sql`, then `migrate up --test`). If a release of the package changes `audit_event` or `admin` in a way that matters
+ * here, the range bump that brings it in fails here first.
  */
 let db: TestDatabase
 

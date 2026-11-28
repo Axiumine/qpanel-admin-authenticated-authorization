@@ -135,7 +135,6 @@ the way exits 1. A failed boot exits 1.
 | `src/audit/` | the `refresh_reuse_detected` row |
 | `src/config.mts`, `src/env.mts`, `src/loadEnv.mts` | the environment |
 | `src/report.mts`, `src/sentryOptions.mts`, `src/processHandlers.mts` | error reporting and the process's handlers |
-| `ci/` | the PostgreSQL side of a CI job (see below) |
 
 ## Tests and gates
 
@@ -155,8 +154,11 @@ the self-hosted runners.
 
 ### CI and the schema it needs
 
-The runner cannot reach the private `qpanel-db-setup` repository, so it cannot run that repository's `sql/bootstrap.sql` and
-migrations. `ci/bootstrap.sql` and `ci/schema.sql` rebuild by hand what this service touches: the two test roles, the database, the
-`qpanel` schema, and the tables `admin` and `audit_event` with the append-only privileges. `test/integration/auditSchema.test.mts`
-asserts what the service relies on and runs against the real migrated database on the workstation too, so a drift fails there first.
-When a migration changes either table, change `ci/schema.sql` in the same piece of work.
+`gates.yml` runs the full suite, as the hooks do. The datastores are throwaway containers of the job: a PostgreSQL 18.7 service and a
+three-master Redis 8.10.3 cluster. The PostgreSQL schema is the real one, built by `@thedoctorweb_agency/qpanel-db-setup`, a
+devDependency of this service (the private package of ADR-022, which the runner's read-only npm token can fetch). The job runs the
+package's `sql/bootstrap.sql` (`-v env=test`, throwaway passwords) as the container's superuser, then `yarn qpanel-db-setup migrate up
+--test` as `qpanel_test_migrator`; the tests themselves connect as `qpanel_test_app` and never see the migrator's URL. There is no
+hand copy of a table or a role in this repo. A new migration reaches this service's CI only after a release of `qpanel-db-setup` and
+a bump of its range here, as for `qpanel-common`; Dependabot ignores both. `test/integration/auditSchema.test.mts` asserts what
+this service relies on (the columns of `audit_event`, its append-only privileges, the `admin` singleton), in CI and on the workstation.
