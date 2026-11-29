@@ -92,6 +92,9 @@ import of both entry points, and `test/support/setupEnv.mts` loads the same file
 - **The Qodana gate needs `QODANA_TOKEN` in this repo's `.env`** (see `env.example`). Without it `pre-commit` and `pre-push` block;
   `SKIP_QODANA=1` skips that gate only. Never read or print `.env`. `qodana.yaml` allows `AGPL-3.0-or-later` for
   `@thedoctorweb_agency/qpanel-common`, `@thedoctorweb_agency/qpanel-db-setup` and `@axiumine/koa-utils`, for those licences only.
+- **A linked worktree needs no env file of its own** (parent ADR-029): when it has no `.env`, the hooks, `qodana.sh` and the tests
+  read the one of this repo's main working tree (`.githooks/env-file.sh`, `test/support/borrowedEnv.mts`). Nothing is copied, and a
+  file in the worktree wins. Running the service by hand is not covered: it reads only the files at and above the checkout.
 - **`semgrep` is native here**, and the trivy gate needs a writable cache: if `~/.cache/trivy/db` is owned by root, run it with
   `TRIVY_CACHE_DIR` pointing elsewhere.
 

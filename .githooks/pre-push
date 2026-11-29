@@ -31,7 +31,13 @@
 # hint, so the gate disappears without failing. ./scripts/hooks-drift-check.sh checks it.
 set -euo pipefail
 
+# Where this working tree's env file is (ADR-029). Sourced before the `cd`, while a relative hook path still resolves.
+# shellcheck source=env-file.sh
+. "$(dirname "${BASH_SOURCE[0]}")/env-file.sh"
+
 cd "$(git rev-parse --show-toplevel)"
+# This tree's env file, or the main working tree's for a linked worktree without one: a path, never a value.
+ENV_FILE="$(qpanel_env_file .env "$PWD")"
 
 # ---------------------------------------------------------------------------
 # Pre-scaffold mode. A package repo with no package.json yet has nothing for the
@@ -381,15 +387,15 @@ fi
 # configured would otherwise surface as a connection error deep in the suite, under the
 # coverage banner, which sends the reader after the wrong thing. So the keys are checked
 # by NAME first: a key counts as present when it is set in the environment (direnv exports
-# `.env.shared`) or has a value in this repo's own `.env`. A value is never read into a
-# variable here, printed or logged.
+# `.env.shared`) or has a value in this tree's env file (`$ENV_FILE`, above). A value is never
+# read into a variable here, printed or logged.
 DATASTORE_KEYS=(DATABASE_URL_TEST REDIS_IS_CLUSTER REDIS_DB1_HOST REDIS_DB1_PORT REDIS_DB2_HOST REDIS_DB2_PORT REDIS_DB3_HOST REDIS_DB3_PORT REDIS_USERNAME REDIS_PASSWORD REDIS_KEY)
 
 datastore_keys_missing() {
 	local key
 	for key in "${DATASTORE_KEYS[@]}"; do
 		[ -n "${!key:-}" ] && continue
-		[ -f .env ] && grep -Eq "^[[:space:]]*${key}=([\"'][^\"']|[^\"'[:space:]])" .env && continue
+		[ -f "$ENV_FILE" ] && grep -Eq "^[[:space:]]*${key}=([\"'][^\"']|[^\"'[:space:]])" "$ENV_FILE" && continue
 		printf '%s ' "$key"
 	done
 	return 0
@@ -408,8 +414,8 @@ Fix it with:
 
     # values: env.example lists each key and where it comes from. The shared ones live in the
     # workspace .env.shared (cp env.shared.example .env.shared; cp envrc .envrc; direnv allow)
-    # and the rest in this repo's .env — never print or commit either.
-    # check what is set, key names only:  grep -oE '^[A-Za-z_0-9]+' .env
+    # and the rest in $ENV_FILE — never print or commit either.
+    # check what is set, key names only:  grep -oE '^[A-Za-z_0-9]+' $ENV_FILE
 
 then push again.
 ────────────────────────────────────────────────────────────────────────────
@@ -554,10 +560,10 @@ docker image inspect "$LINTER" > /dev/null 2>&1 ||
 
 # Metadata check only — the value is never read here. qodana.sh loads the token
 # into the process env without printing it.
-{ [ -f ".env" ] && grep -q '^[[:space:]]*QODANA_TOKEN=' ".env"; } ||
-	push_block "no QODANA_TOKEN in .env — Qodana 2023.2+ refuses to start without it." \
+{ [ -f "$ENV_FILE" ] && grep -q '^[[:space:]]*QODANA_TOKEN=' "$ENV_FILE"; } ||
+	push_block "no QODANA_TOKEN in $ENV_FILE — Qodana 2023.2+ refuses to start without it." \
 		'# get a project token from https://qodana.cloud, then:' \
-		"echo 'QODANA_TOKEN=<token>' >> .env"
+		"echo 'QODANA_TOKEN=<token>' >> $ENV_FILE"
 
 echo "pre-push [7/7]: enforcing the Qodana gate ($LINTER)…"
 

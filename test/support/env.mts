@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, parse } from 'node:path'
 import { parseEnv } from 'node:util'
 
+import { borrowedEnvFile } from './borrowedEnv.mts'
+
 /** The nearest `name` in `from` or any directory above it, the way direnv finds the nearest `.envrc`. */
 function findUp(name: string, from: string): string | undefined {
   for (let dir = from; ; dir = dirname(dir)) {
@@ -35,7 +37,8 @@ export function loadTestEnv(): void {
   loaded = true
 
   for (const name of ['.env.shared', '.env']) {
-    const file = findUp(name, process.cwd())
+    const borrowed = name === '.env' ? borrowedEnvFile(process.cwd()) : undefined
+    const file = borrowed ?? findUp(name, process.cwd())
     if (file !== undefined) loadEnvFile(file, process.env)
   }
 }

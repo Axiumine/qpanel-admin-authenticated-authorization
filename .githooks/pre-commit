@@ -24,6 +24,11 @@
 #
 set -uo pipefail
 
+# Where this working tree's env file is: its own, or, for a linked worktree without one, the main working tree's
+# (ADR-029). A path is all that is asked for.
+# shellcheck source=env-file.sh
+. "$(dirname "${BASH_SOURCE[0]}")/env-file.sh" || exit 1
+
 # ---------------------------------------------------------------------------
 # The branch, before anything else.
 #
@@ -137,6 +142,14 @@ env_shape_ok() {
 
 env_shape_fail=0
 for envfile in .env .env.* env.example env.shared.example; do
+	[ -f "$envfile" ] || continue
+	env_shape_ok "$envfile" || env_shape_fail=1
+done
+# A linked worktree without a file of its own is checked on the main working tree's, which is the one its gates
+# read (ADR-029). Anywhere else the path asked for is the missing one, and nothing happens.
+for envname in .env .env.shared; do
+	[ -f "$envname" ] && continue
+	envfile="$(qpanel_env_file "$envname")"
 	[ -f "$envfile" ] || continue
 	env_shape_ok "$envfile" || env_shape_fail=1
 done
@@ -358,6 +371,8 @@ if [ -z "$STAGED" ] || ! grep -Eq "$RELEVANT_PATHS" <<< "$STAGED"; then
 fi
 
 ROOT="$(git rev-parse --show-toplevel)"
+# This tree's env file, or the main working tree's for a linked worktree without one (ADR-029): a path, never a value.
+ENV_FILE="$(qpanel_env_file .env "$ROOT")"
 
 # $1 = what is wrong, $2… = the command(s) that fix it.
 #
@@ -474,15 +489,15 @@ fi
 # configured would otherwise surface as a connection error deep in the suite, under the
 # coverage banner, which sends the reader after the wrong thing. So the keys are checked
 # by NAME first: a key counts as present when it is set in the environment (direnv exports
-# `.env.shared`) or has a value in this repo's own `.env`. A value is never read into a
-# variable here, printed or logged.
+# `.env.shared`) or has a value in this tree's env file (`$ENV_FILE`, above). A value is never
+# read into a variable here, printed or logged.
 DATASTORE_KEYS=(DATABASE_URL_TEST REDIS_IS_CLUSTER REDIS_DB1_HOST REDIS_DB1_PORT REDIS_DB2_HOST REDIS_DB2_PORT REDIS_DB3_HOST REDIS_DB3_PORT REDIS_USERNAME REDIS_PASSWORD REDIS_KEY)
 
 datastore_keys_missing() {
 	local key
 	for key in "${DATASTORE_KEYS[@]}"; do
 		[ -n "${!key:-}" ] && continue
-		[ -f "$ROOT/.env" ] && grep -Eq "^[[:space:]]*${key}=([\"'][^\"']|[^\"'[:space:]])" "$ROOT/.env" && continue
+		[ -f "$ENV_FILE" ] && grep -Eq "^[[:space:]]*${key}=([\"'][^\"']|[^\"'[:space:]])" "$ENV_FILE" && continue
 		printf '%s ' "$key"
 	done
 	return 0
@@ -493,8 +508,8 @@ if [ -n "$MISSING_KEYS" ]; then
 	gate_block "the coverage gate needs the PostgreSQL test database (DATABASE_URL_TEST, role qpanel_test_app) and the Redis cluster (REDIS_*, key prefix REDIS_KEY plus test:), and these keys have no value (names only): $MISSING_KEYS" \
 		'# values: env.example lists each key and where it comes from. The shared ones live in the' \
 		'# workspace .env.shared (cp env.shared.example .env.shared; cp envrc .envrc; direnv allow)' \
-		'# and the rest in this repo'"'"'s .env — never print or commit either.' \
-		'# check what is set, key names only:  grep -oE '"'"'^[A-Za-z_0-9]+'"'"' .env'
+		"# and the rest in $ENV_FILE — never print or commit either." \
+		"# check what is set, key names only:  grep -oE '^[A-Za-z_0-9]+' $ENV_FILE"
 fi
 
 echo 'pre-commit: running tests + the 100% coverage gate (yarn test:cov)…'
@@ -572,10 +587,10 @@ fi
 
 # Metadata check only — the value is never read here. qodana.sh loads the token
 # into the process env without printing it.
-if [ ! -f "$ROOT/.env" ] || ! grep -q '^[[:space:]]*QODANA_TOKEN=' "$ROOT/.env"; then
-	gate_block 'no QODANA_TOKEN in .env — Qodana 2023.2+ refuses to start without it.' \
+if [ ! -f "$ENV_FILE" ] || ! grep -q '^[[:space:]]*QODANA_TOKEN=' "$ENV_FILE"; then
+	gate_block "no QODANA_TOKEN in $ENV_FILE — Qodana 2023.2+ refuses to start without it." \
 		'# get a project token from https://qodana.cloud, then:' \
-		"echo 'QODANA_TOKEN=<token>' >> .env"
+		"echo 'QODANA_TOKEN=<token>' >> $ENV_FILE"
 fi
 
 echo "pre-commit: running Qodana ($LINTER)…"

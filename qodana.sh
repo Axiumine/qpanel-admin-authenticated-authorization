@@ -16,10 +16,13 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
-ENV_FILE=.env
+# This tree's env file; a linked worktree without one reads the main working tree's (ADR-029).
+# shellcheck source=.githooks/env-file.sh
+. .githooks/env-file.sh
+ENV_FILE="$(qpanel_env_file .env "$PWD")"
 
 if [[ ! -f $ENV_FILE ]]; then
-	echo "qodana.sh: $ENV_FILE not found next to this script" >&2
+	echo "qodana.sh: $ENV_FILE not found (no env file next to this script, nor in a main working tree)" >&2
 	exit 1
 fi
 
