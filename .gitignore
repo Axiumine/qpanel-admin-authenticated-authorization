@@ -17,6 +17,11 @@ reports/
 .npmrc
 *.pem
 *.key
+# Age identities and the master key ring (`master-key.json`), under any prefix.
+*.identity
+*master-key*.json
+*master_key*.json
+*masterkey*.json
 
 # Gate output: Semgrep's SARIF (yarn semgrep:ci), Qodana's results (written by .githooks/*), and core
 # dumps. Coverage, Stryker's reports and its sandbox are ignored above. Qodana's JS language service

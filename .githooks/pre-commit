@@ -162,11 +162,13 @@ if [ "$env_shape_fail" -ne 0 ]; then
 	exit 1
 fi
 
-# Paths that never belong in git. The `.key` extension is here because qPanel's master key file is one
-# (QPANEL_MASTER_KEY_PATH, kept outside the workspace): the day somebody copies it in, this is the rule
-# that stops `git add`. A rule in one hook is a rule in one repo, which is the drift
+# Paths that never belong in git. A rule in one hook is a rule in one repo, which is the drift
 # `./scripts/hooks-drift-check.sh` refuses for these lines, and for the lines below.
 SECRET_PATH='(^|/)(\.env(\..*)?|\.envrc|\.npmrc|\.yarnrc|\.netrc|\.pgpass|id_rsa|id_dsa|id_ecdsa|id_ed25519|credentials\.json|service-account.*\.json)$|\.(pem|key|p12|pfx|jks)$'
+# qPanel's master key file (QPANEL_MASTER_KEY_PATH, kept outside the workspace) is a key ring called
+# `master-key.json`: the day somebody copies one in, under any prefix, this is the rule that stops `git add`.
+# An age identity (`*.identity`) opens the encrypted backups.
+SECRET_PATH+='|master[-_]?key[^/]*\.json$|\.identity$'
 # Anything under a `secrets/` directory, whatever it is called. The directory is git-ignored, so this
 # rule only ever fires on a deliberate `git add -f` — which is exactly the case worth stopping.
 SECRET_PATH+='|(^|/)secrets/'
@@ -190,6 +192,11 @@ SECRET_VALUE+='|KEYGRIP_KEY_[12][[:space:]]*=[[:space:]]*"[^x"]{40}'
 # cannot fire on one, and a real key cannot slip past by starting with an 'x' the way the [^x] rules
 # above allow.
 SECRET_VALUE+='|KEYGRIP_KEK[[:space:]]*=[[:space:]]*"?[A-Za-z0-9+/]{43}='
+# A master key ring, on any line of it: a key version mapped to 32 bytes of base64, the exact shape qpanel-common's
+# `serializeMasterKeyRing` writes. It holds for a copy under any name.
+SECRET_VALUE+='|"[1-9][0-9]*"[[:space:]]*:[[:space:]]*"[A-Za-z0-9+/]{43}="'
+# An age secret key, classic or post-quantum: the private half of a backup recipient. The recipient itself is public.
+SECRET_VALUE+='|AGE-SECRET-KEY-(PQ-)?1[0-9A-Z]{20,}'
 # dotenv style: KEY=<16+ chars>, at line start (a leading + from the diff is stripped first). A value
 # that opens with $ (a reference), x (the x-filled placeholder) or < (<password>) is a placeholder.
 SECRET_VALUE+='|^[[:space:]]*(QODANA_TOKEN|SOCKETLABS_SERVER_APIKEY|SOCKETLABS_SERVER_ID|REDIS_PASSWORD|KEYGRIP_KEK|PGPASSWORD|NPM_TOKEN)=[^$x<[:space:]][^[:space:]]{15,}'
@@ -240,47 +247,70 @@ PLACEHOLDER+='["'"'"']?(test|dummy|fake|sample|example|placeholder|changeme|thro
 # `DATABASE_URL_TEST` whose userinfo reads `qpanel_test_app`, a colon, then a `throwaway-` word.
 PLACEHOLDER+='|^[[:space:]]*[A-Za-z_][A-Za-z_0-9]*[[:space:]]*[:=][[:space:]]*["'"'"']?(postgres(ql)?|rediss?)://[A-Za-z0-9_.-]*:(test|dummy|fake|sample|example|placeholder|changeme|throwaway)[A-Za-z_0-9.-]*@[^[:space:]"'"'"']*["'"'"']?,?[[:space:]]*$'
 
-# The `|| true` below absorbs grep's no-match exit 1 — it must not also absorb git's. A failed
-# `git diff` yields an empty list, and an empty list is exactly what "nothing staged" looks like:
-# the two loops would then scan nothing and the commit would pass by having read no files at all.
-# So git's status is taken on its own line, before grep can hide it.
-if ! all_staged="$(git diff --cached --name-only --diff-filter=ACMR)"; then
+# A failed `git diff` yields an empty list, and an empty list is exactly what "nothing staged" looks like:
+# the loops would then scan nothing and the commit would pass by having read no files at all. So git's status
+# is taken on its own.
+#
+# `-z`, always: without it git prints a name holding a non-ASCII byte, a quote, a backslash or a control
+# character as a quoted C string, which ends in `"` and names no file, so no check below would see it. `T` is in
+# the filter because a link replaced by a regular file is new content. A variable cannot hold a NUL, so the list
+# goes through a file.
+if ! staged_list="$(mktemp)"; then
+	echo 'pre-commit: `mktemp` failed — refusing to commit rather than scan nothing.' >&2
+	exit 1
+fi
+if ! git diff --cached --name-only -z --diff-filter=ACMRT > "$staged_list"; then
+	rm -f "$staged_list"
 	echo 'pre-commit: `git diff --cached` failed — refusing to commit rather than scan nothing.' >&2
 	exit 1
 fi
-staged=$(printf '%s\n' "$all_staged" | grep -Ev "$SKIP_PATH" || true)
+staged=()
+while IFS= read -r -d '' f; do
+	# Matched against the whole name: grep would also exempt a name for what follows a newline in it.
+	[[ $f =~ $SKIP_PATH ]] || staged+=("$f")
+done < "$staged_list"
+rm -f "$staged_list"
 
-while IFS= read -r f; do
-	[ -n "$f" ] || continue
-	if printf '%s\n' "$f" | grep -Eq "$SECRET_PATH"; then
+for f in "${staged[@]}"; do
+	# Bytes, not characters: a name that is not valid UTF-8 is still judged.
+	if LC_ALL=C grep -Eq "$SECRET_PATH" <<< "$f"; then
 		echo "pre-commit: refusing to commit secret file: $f" >&2
 		fail=1
 	fi
-done <<< "$staged"
+done
 
 # The staged blob, whole file: a credential on a line this commit did not touch is still in the commit.
 # Read into a variable and matched with a here-string, not piped into `grep -q` — the pipe would die of
 # SIGPIPE under `pipefail` and a failed `git show` would read as "no credential"; here it fails closed.
-while IFS= read -r f; do
-	[ -n "$f" ] || continue
+for f in "${staged[@]}"; do
 	[ "${f##*/}" = '.yarnrc.yml' ] || continue
-	if ! yarnrc_blob="$(git show ":$f")"; then
+	if ! yarnrc_blob="$(git show ":0:$f")"; then
 		echo "pre-commit: refusing $f: could not read the staged blob to check it for a registry credential." >&2
 		fail=1
-	elif grep -Eq "$YARNRC_CREDENTIAL" <<< "$yarnrc_blob"; then
+	elif grep -aEq "$YARNRC_CREDENTIAL" <<< "$yarnrc_blob"; then
 		echo "pre-commit: refusing $f: it carries a registry credential or registry override key (npmAuthToken, npmAuthIdent, npmPassword, _auth…, npmRegistryServer, unsafeHttpWhitelist). Those belong in ~/.yarnrc.yml, never in the repository." >&2
 		fail=1
 	fi
-done <<< "$staged"
+done
 
-while IFS= read -r f; do
-	[ -n "$f" ] || continue
-	# Added lines only, with the diff's leading '+' stripped so ^-anchors work.
-	if git diff --cached -U0 --diff-filter=ACMR -- "$f" | sed -n 's/^+//p' | grep -Eiv "$PLACEHOLDER" | grep -Eq "$SECRET_VALUE"; then
+# Added lines only, with the diff's leading '+' stripped so ^-anchors work. The matches are counted, never
+# looked for with `grep -q`: under `pipefail` a `grep -q` that leaves at its first match kills the stages
+# feeding it with SIGPIPE, and a secret that was found would read as none. A stage that fails refuses the
+# commit. `--literal-pathspecs`: a name is a name, not a pattern. `--no-color`, `--no-ext-diff` and
+# `--no-textconv`: what is read is git's own plain diff, whatever is configured. `tr` and `-a`: grep leaves a
+# line it takes for binary out of its output, so a NUL is dropped and any other byte is text.
+for f in "${staged[@]}"; do
+	if ! found="$(git --literal-pathspecs diff --cached -U0 --no-color --no-ext-diff --no-textconv --diff-filter=ACMRT -- "$f" |
+		tr -d '\000' | sed -n 's/^+//p' |
+		{ grep -aEiv "$PLACEHOLDER" || [ "$?" -eq 1 ]; } |
+		{ grep -aEc "$SECRET_VALUE" || [ "$?" -eq 1 ]; })"; then
+		echo "pre-commit: refusing $f: could not read its staged diff to check it for a secret value." >&2
+		fail=1
+	elif [ "$found" != 0 ]; then
 		echo "pre-commit: $f adds what looks like a live secret value." >&2
 		fail=1
 	fi
-done <<< "$staged"
+done
 
 if [ "$fail" -ne 0 ]; then
 	echo 'pre-commit: aborted. Secrets belong in .env / .env.shared (git-ignored); commit only the `env.example` and `env.shared.example` placeholder templates.' >&2
