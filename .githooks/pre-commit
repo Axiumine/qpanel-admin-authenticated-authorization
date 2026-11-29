@@ -193,9 +193,9 @@ SECRET_VALUE+='|KEYGRIP_KEK[[:space:]]*=[[:space:]]*"?[A-Za-z0-9+/]{43}='
 # dotenv style: KEY=<16+ chars>, at line start (a leading + from the diff is stripped first). A value
 # that opens with $ (a reference), x (the x-filled placeholder) or < (<password>) is a placeholder.
 SECRET_VALUE+='|^[[:space:]]*(QODANA_TOKEN|SOCKETLABS_SERVER_APIKEY|SOCKETLABS_SERVER_ID|REDIS_PASSWORD|KEYGRIP_KEK|PGPASSWORD|NPM_TOKEN)=[^$x<[:space:]][^[:space:]]{15,}'
-# The four connection-URL keys, on their own rule: a documented placeholder URL carries `<password>` in
+# The five connection-URL keys, on their own rule: a documented placeholder URL carries `<password>` in
 # the middle of a long value, so the value is refused only when it runs to the end of the line with no `<`.
-SECRET_VALUE+='|^[[:space:]]*(DATABASE_URL|DATABASE_URL_TEST|DATABASE_MIGRATOR_URL|DATABASE_MIGRATOR_URL_TEST)=["'"'"']?[^$x<"'"'"'[:space:]][^<[:space:]]{15,}$'
+SECRET_VALUE+='|^[[:space:]]*(DATABASE_URL|DATABASE_URL_TEST|DATABASE_MIGRATOR_URL|DATABASE_MIGRATOR_URL_TEST|DATABASE_BACKUP_URL)=["'"'"']?[^$x<"'"'"'[:space:]][^<[:space:]]{15,}$'
 # code style: KEY = "<16+ chars>" — a quoted literal, never process.env.KEY
 SECRET_VALUE+='|(QODANA_TOKEN|SOCKETLABS_SERVER_APIKEY|SOCKETLABS_SERVER_ID|REDIS_PASSWORD|KEYGRIP_KEK|PGPASSWORD|NPM_TOKEN)[[:space:]]*[:=][[:space:]]*["'"'"'][^$x<"'"'"'][^"'"'"']{15,}["'"'"']'
 # A connection URL with a password in its userinfo: `postgres://user:<password>@host`. Three things
@@ -209,9 +209,9 @@ SECRET_VALUE+='|rediss?://[^:@/[:space:]]*:[^$<x@[:space:]][^@[:space:]]{9,}@'
 # bootstrap-acl.sh sends; the hash is not a secret. The password may not open with `$`, `<` or `x`.
 SECRET_VALUE+='|(ACL[[:space:]]+SETUSER|^[[:space:]]*user[[:space:]]).*[[:space:]]>[^$<x[:space:]][^[:space:]]{7,}'
 # psql handed a role password as a variable on its command line: `psql … -v migrator_password=<value>`
-# (qpanel-db-setup/sql/bootstrap.sql reads migrator_password and app_password). A value that is a
+# (qpanel-db-setup/sql/bootstrap.sql reads migrator_password, app_password and backup_password). A value that is a
 # reference (`"$VAR"`), a `<placeholder>` or x-filled is not a credential; 12 characters or more is.
-SECRET_VALUE+='|-v[[:space:]]+(migrator|app)_password=["'"'"']?[^$<x"'"'"'[:space:]][^[:space:]"'"'"']{11,}'
+SECRET_VALUE+='|-v[[:space:]]+(migrator|app|backup)_password=["'"'"']?[^$<x"'"'"'[:space:]][^[:space:]"'"'"']{11,}'
 # A credential handed to a command line as a flag - `mysql --password=…`, `tool -password <the value>`.
 # No rule above can see one: there is no `KEY=` at the start of the line, no quoted assignment and no
 # URI. Three things keep it from firing on prose: the flag has to open its own word, so `reset-password
