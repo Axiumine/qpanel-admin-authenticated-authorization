@@ -38,7 +38,8 @@ access:<uuid>`. A page reload has no access token: that is the ordinary case, an
   `SameSite=Strict`, `Secure` off (nginx adds it), no `path` override, `maxAge` of 90 days. That is only the browser's ceiling: the
   session itself ends at its cap.
 - **The rotation is one-shot**: the old refresh token is tombstoned and deleted, the new pair is filed into the same session
-  family. The presented access token and the access token recorded with the session are both retired.
+  family. The presented access token and the access token recorded with the session are both retired. A session ended while the
+  rotation runs (a logout, a password change) is refused like any other: nothing new stays behind, and the answer is 498.
 - **Grace window of 10 s**: a second request with the token just consumed is the loser of a multi-tab race. It gets 409
   (`REFRESH_RACE_RETRY`) and is told to retry with the cookie the winner set. Nothing is revoked.
 - **Reuse detection**: the same token after the window is a replay. The whole session family is revoked (every access and refresh

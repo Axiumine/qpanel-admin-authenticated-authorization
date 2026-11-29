@@ -210,6 +210,18 @@ describe('the refresh resolver, failure', () => {
     expect(f.cookieSets).toEqual([])
   })
 
+  it('answers 498, with no cookie, when the session is revoked between the lookup and the rotation', async () => {
+    const f = fixture()
+
+    lifecycle.resolveRefreshSession.mockResolvedValue(SESSION)
+    lifecycle.rotateSession.mockRejectedValue(new RefreshRefusedError('missing'))
+
+    expect(status(await failedWith(f))).toBe(498)
+    expect(f.cookieSets).toEqual([])
+    expect(f.rows).toEqual([])
+    expect(f.report).not.toHaveBeenCalled()
+  })
+
   it('sets no cookie when the rotation fails, and answers 429 for a rate limit', async () => {
     const f = fixture()
 

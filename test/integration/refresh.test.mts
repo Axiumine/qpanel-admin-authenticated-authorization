@@ -1,7 +1,8 @@
 import { ADMIN_ID } from '@thedoctorweb_agency/qpanel-common/db/schema'
 import { hashSessionToken } from '@thedoctorweb_agency/qpanel-common/session/digest'
 import { RATE_LIMITS } from '@thedoctorweb_agency/qpanel-common/session/rateLimit'
-import { readAccessSession } from '@thedoctorweb_agency/qpanel-common/session/sessionData'
+import { logoutSession } from '@thedoctorweb_agency/qpanel-common/session/revoke'
+import { readAccessSession, type SessionStore } from '@thedoctorweb_agency/qpanel-common/session/sessionData'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { ADMIN_EMAIL, openWorld, refreshTokenOf, type World } from '../support/world.mts'
@@ -244,6 +245,37 @@ describe('a token presented twice', () => {
 
     expect(replay.status).toBe(498)
     expect(replay.body).toEqual(unknown.body)
+  })
+})
+
+describe('a session ended while it is being refreshed', () => {
+  it('answers 498, sets no cookie, leaves nothing of the new pair behind and writes no audit row', async () => {
+    const login = await world.login()
+    const family = await familyOf(login.refreshToken)
+    const sessionKeys = () => world.run.touched().filter((key) => /^[0-9a-f]{64}$/.test(key.slice(world.run.prefix.length)))
+    // The claims are read between the lookup of the session and its rotation: a logout lands exactly there.
+    const server = await world.serve({
+      readClaims: async () => {
+        await logoutSession(world.run.cluster as unknown as SessionStore, world.keys, {
+          prefixedRefreshToken: `refresh:${login.refreshToken}`
+        })
+
+        return { email: ADMIN_EMAIL }
+      }
+    })
+    const before = new Set(sessionKeys())
+
+    world.report.mockClear()
+
+    const answer = await world.refresh(server.url, { cookie: login.cookie })
+    const written = sessionKeys().filter((key) => !before.has(key))
+
+    expect(answer.status).toBe(498)
+    expect(answer.setCookie).toEqual([])
+    expect(written).toHaveLength(2)
+    expect(await Promise.all(written.map((key) => world.run.cluster.exists(key)))).toEqual([0, 0])
+    expect(await auditRows(family)).toEqual([])
+    expect(world.report).not.toHaveBeenCalled()
   })
 })
 
