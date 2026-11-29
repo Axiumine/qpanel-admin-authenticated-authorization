@@ -42,6 +42,10 @@
 # Pre-scaffold: a package repo with no package.json yet has nothing to install or run. The
 # job says so, skips every step after it, and passes. The moment package.json exists every
 # gate it declares is mandatory.
+#
+# A push to main that changes only documentation since the latest successful run on main (ADR-032 of the
+# workspace) runs the SAST, advisory and lint gates and skips the datastores, types, tests and mutation: see the
+# step "Is this a documentation-only push".
 name: Gates
 
 on:
@@ -50,8 +54,10 @@ on:
   pull_request:
     branches: ['main']
 
+# `actions: read` is for one step: the documentation-only decision reads the latest successful run of this file.
 permissions:
   contents: read
+  actions: read
 
 jobs:
   gates:
@@ -89,6 +95,8 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The whole history: the documentation-only decision compares this commit with an older one.
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Is there a package yet
@@ -106,6 +114,25 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
+
+      # Documentation only? (ADR-032 of the workspace.) A push to main whose whole difference from the head of the latest
+      # SUCCESSFUL run of this file on main is documentation (a root *.md or a docs/**/*.md, added or changed as a plain file)
+      # skips every step below whose `if` reads this step's output. Never github.event.before: a code push whose run failed
+      # or was cancelled must not be hidden by a documentation push on top of it. A pull request, a tag, a release calling
+      # this file, an API or git error and a step that did not run: every step. The token is the job's own, with
+      # `actions: read`; the rule and the request are in .githooks/docs-only.sh.
+      - name: Is this a documentation-only push
+        id: docs
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if bash .githooks/docs-only.sh ci; then
+            echo 'docs_only=true' >> "$GITHUB_OUTPUT"
+            echo '::notice title=Documentation only::Only the SAST, advisory and lint gates run: nothing that types, tests or builds.'
+          else
+            echo 'docs_only=false' >> "$GITHUB_OUTPUT"
+          fi
 
       # ⚠️ No `cache: yarn`, deliberately. This workflow runs on pull requests from
       # anywhere, and a dependency cache is state one pull request writes and the next
@@ -144,7 +171,7 @@ jobs:
       # `qpanel_test` and the roles `qpanel_test_migrator` and `qpanel_test_app`, the ones the integration tests expect.
       # ---------------------------------------------------------------------------------------
       - name: Bootstrap PostgreSQL (qpanel-db-setup sql/bootstrap.sql, env=test)
-        if: steps.scaffold.outputs.present == 'true'
+        if: steps.docs.outputs.docs_only != 'true' && steps.scaffold.outputs.present == 'true'
         run: >-
           docker exec -i ${{ job.services.postgres.id }}
           psql -U postgres -v ON_ERROR_STOP=1 -v env=test
@@ -154,7 +181,7 @@ jobs:
       # The app role's URL of the throwaway PostgreSQL, for every step below: the integration tests and Stryker read it from the
       # environment. The password is the job's own throwaway one, and the published port is only known here.
       - name: Point the tests at the throwaway PostgreSQL
-        if: steps.scaffold.outputs.present == 'true'
+        if: steps.docs.outputs.docs_only != 'true' && steps.scaffold.outputs.present == 'true'
         env:
           PG_PORT: ${{ job.services.postgres.ports['5432'] }}
         run: |
@@ -164,7 +191,7 @@ jobs:
       # migrator's URL is set on this step alone, so nothing after it, the tests included, ever holds a migrator (as on the
       # workstation, where the tests are only given the app role).
       - name: Apply the migrations (qpanel-db-setup migrate up --test)
-        if: steps.scaffold.outputs.present == 'true'
+        if: steps.docs.outputs.docs_only != 'true' && steps.scaffold.outputs.present == 'true'
         env:
           DATABASE_MIGRATOR_URL_TEST: postgresql://qpanel_test_migrator:${{ env.CI_MIGRATOR_PASSWORD }}@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/qpanel_test?sslmode=disable
         run: yarn qpanel-db-setup migrate up --test
@@ -178,7 +205,7 @@ jobs:
       # 10000, which keeps every port below the ephemeral range.
       # ---------------------------------------------------------------------------------------
       - name: Start a three-master Redis cluster
-        if: steps.scaffold.outputs.present == 'true'
+        if: steps.docs.outputs.docs_only != 'true' && steps.scaffold.outputs.present == 'true'
         run: |
           set -euo pipefail
           image='redis:8.10.3@sha256:91cc9227bca4d2f717b1ad33d2ebba8127c16b0c2ca731dd9e6010d7629227a5'
@@ -233,7 +260,7 @@ jobs:
       # it is the script's own DRYRUN: the prefix is allowed, another key is refused, and so is SCAN, which the tests'
       # cleanup must never need. The variables the tests read are exported last, and they name the user and nothing else.
       - name: Create the qpanel_dev ACL user and point the tests at the cluster
-        if: steps.scaffold.outputs.present == 'true'
+        if: steps.docs.outputs.docs_only != 'true' && steps.scaffold.outputs.present == 'true'
         run: |
           set -euo pipefail
           admin() {
@@ -337,29 +364,29 @@ jobs:
         run: yarn lint:check
 
       - name: Gate 4 - types (yarn typecheck)
-        if: steps.scripts.outputs.typecheck == 'true'
+        if: steps.docs.outputs.docs_only != 'true' && steps.scripts.outputs.typecheck == 'true'
         run: yarn typecheck
 
       - name: Gate 5 - coverage, 100% on every metric (yarn test:cov)
-        if: steps.scripts.outputs.coverage == 'full'
+        if: steps.docs.outputs.docs_only != 'true' && steps.scripts.outputs.coverage == 'full'
         run: yarn test:cov
 
       # A package whose integration suite needs a datastore, and not a lowered threshold — a
       # different gate, named as such. The coverage threshold is untouched and the hook still
       # enforces it.
       - name: Gate 5 - unit suite, no coverage gate (yarn test:unit)
-        if: steps.scripts.outputs.coverage == 'unit'
+        if: steps.docs.outputs.docs_only != 'true' && steps.scripts.outputs.coverage == 'unit'
         run: yarn test:unit
 
       - name: Gate 6 - mutation score 100 (yarn test:mutation)
-        if: steps.scripts.outputs.mutation == 'full'
+        if: steps.docs.outputs.docs_only != 'true' && steps.scripts.outputs.mutation == 'full'
         run: yarn test:mutation
 
       # The same config with the datastore-only patterns dropped. The break threshold is still
       # 100 and nothing is excused; `.githooks/pre-push` still runs the full config where the
       # datastores are.
       - name: Gate 6 - mutation score 100 on the hermetic subset (yarn test:mutation:ci)
-        if: steps.scripts.outputs.mutation == 'ci'
+        if: steps.docs.outputs.docs_only != 'true' && steps.scripts.outputs.mutation == 'ci'
         run: yarn test:mutation:ci
 
       # The cluster is thrown away whatever happened above, cancelled and failed runs included.

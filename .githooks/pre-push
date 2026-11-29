@@ -20,6 +20,9 @@
 # gate on the wrong runtime and fails, if it fails, under whatever banner that gate
 # prints, which is never what went wrong.
 #
+# A documentation-only push runs gates 1 to 3 alone (ADR-032 of the workspace, .githooks/docs-only.sh): a change
+# to nothing but a root *.md or a docs/**/*.md changes nothing the gates 4 to 7 read.
+#
 # Pre-scaffold: while the repo has no package.json there is nothing to gate, and the hook
 # says so and pushes. Once package.json exists every gate is mandatory.
 #
@@ -34,10 +37,21 @@ set -euo pipefail
 # Where this working tree's env file is (ADR-029). Sourced before the `cd`, while a relative hook path still resolves.
 # shellcheck source=env-file.sh
 . "$(dirname "${BASH_SOURCE[0]}")/env-file.sh"
+# Whether a push changes documentation only (ADR-032), sourced the same way.
+# shellcheck source=docs-only.sh
+. "$(dirname "${BASH_SOURCE[0]}")/docs-only.sh"
 
 cd "$(git rev-parse --show-toplevel)"
 # This tree's env file, or the main working tree's for a linked worktree without one: a path, never a value.
 ENV_FILE="$(qpanel_env_file .env "$PWD")"
+
+# git hands a pre-push hook one line per pushed ref on stdin, and this is the one place that reads them. Gates 1 to 3
+# alone run when every line moves a branch from the commit the remote has to one that differs in documentation only. A
+# tag, a new or deleted branch, a forced push, an error or a run by hand: every gate.
+DOCS_ONLY=''
+if qpanel_push_docs_only; then
+	DOCS_ONLY=1
+fi
 
 # ---------------------------------------------------------------------------
 # Pre-scaffold mode. A package repo with no package.json yet has nothing for the
@@ -361,6 +375,12 @@ block of eslint.config.js, with the reason written next to it.
 ────────────────────────────────────────────────────────────────────────────
 MSG
 	exit 1
+fi
+
+# Documentation only (ADR-032): the one way out before the gates that type, test and build.
+if [ -n "$DOCS_ONLY" ]; then
+	echo 'pre-push: gates 4 to 7 (types, coverage, mutation, Qodana) skipped: every pushed ref changes documentation only (root *.md, docs/**/*.md). Pushing.'
+	exit 0
 fi
 
 echo "pre-push [4/7]: type-checking (yarn typecheck)…"
