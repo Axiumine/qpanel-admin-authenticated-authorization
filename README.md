@@ -167,6 +167,9 @@ test:mutation` (Stryker, break at 100) is run by `pre-push` and CI, never by han
 Hooks: `.githooks/` (secret guard, lint, types, coverage, Qodana, semgrep, trivy, mutation). CI: `.github/workflows/gates.yml` on
 the self-hosted runners.
 
+A documentation-only change (a root `*.md` or a `docs/**/*.md`, added or edited) skips the slow gates: `pre-push` and CI run semgrep,
+trivy and lint only (workspace ADR-032, `.githooks/docs-only.sh`). Anything else runs every gate.
+
 ### CI and the schema it needs
 
 `gates.yml` runs the full suite, as the hooks do. The datastores are throwaway containers of the job: a PostgreSQL 18.7 service and a
