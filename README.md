@@ -109,6 +109,15 @@ The service refuses to boot when a variable is missing (all of them are named at
 environment, when `KEYGRIP_KEK` is not 32 bytes, when the Keygrip record is not in Redis (nobody seeded the namespace, or the KEK is
 not the one that wrapped it), or when PostgreSQL does not answer.
 
+### Infisical
+
+With the `INFISICAL_*` settings of the workspace's `env.shared.example`, `src/instrument.mts` then fills every variable above
+that is still unset, `NODE_ENV`, `DATABASE_URL_TEST` and `QODANA_TOKEN` excepted, from the folders `/shared` and
+`/qpanel-admin-authenticated-authorization` of the Infisical project (`INFISICAL_SECRET_PATHS` names others). It runs in the
+preloaded module because koa-utils' Redis client reads the environment as `main.mts` imports it. What is already set wins,
+nothing else those folders hold reaches the process, and a load that fails stops the boot (`src/infisical.mts`, parent
+ADR-040). The tests never reach an Infisical.
+
 ## Error reporting
 
 Every unexpected failure (a masked `500`, an audit row that could not be written, an idle PostgreSQL client, an uncaught exception or

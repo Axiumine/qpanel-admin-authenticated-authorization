@@ -1921,14 +1921,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@thedoctorweb_agency/qpanel-common@npm:^0.5.0":
-  version: 0.5.0
-  resolution: "@thedoctorweb_agency/qpanel-common@npm:0.5.0"
+"@thedoctorweb_agency/qpanel-common@npm:^0.9.0":
+  version: 0.9.0
+  resolution: "@thedoctorweb_agency/qpanel-common@npm:0.9.0"
   dependencies:
     "@types/pg": "npm:^8.23.1"
     kysely: "npm:^0.29.9"
     pg: "npm:^8.23.1"
-  checksum: 10c0/0b5971a7e4fa3d020e0e9acd7870393fdb424c7a92cda862c8e6783ccb341b2ad3110721bd25d8075d378afeb85e4182cc177864cbc36515aa1b748aa23e8a0f
+  checksum: 10c0/2337d52aa5c6dbc278bbf74c6583cf1e9361106daea2e169afcc1b88511942bb8ed76d781d07cb7559e9d9b4d4a419ad5df1d8ec55dd04fa9b8ebeedc50c9ce4
   languageName: node
   linkType: hard
 
@@ -4996,7 +4996,7 @@ __metadata:
     "@sentry/node": "npm:10.78.0"
     "@stryker-mutator/core": "npm:^10.1.1"
     "@stryker-mutator/vitest-runner": "npm:^10.1.1"
-    "@thedoctorweb_agency/qpanel-common": "npm:^0.5.0"
+    "@thedoctorweb_agency/qpanel-common": "npm:^0.9.0"
     "@thedoctorweb_agency/qpanel-db-setup": "npm:^0.1.0"
     "@types/keygrip": "npm:^1.0.6"
     "@types/koa": "npm:^3.0.3"
