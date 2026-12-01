@@ -111,12 +111,16 @@ not the one that wrapped it), or when PostgreSQL does not answer.
 
 ### Infisical
 
-With the `INFISICAL_*` settings of the workspace's `env.shared.example`, `src/instrument.mts` then fills every variable above
-that is still unset, `NODE_ENV`, `DATABASE_URL_TEST` and `QODANA_TOKEN` excepted, from the folders `/shared` and
-`/qpanel-admin-authenticated-authorization` of the Infisical project (`INFISICAL_SECRET_PATHS` names others). It runs in the
-preloaded module because koa-utils' Redis client reads the environment as `main.mts` imports it. What is already set wins,
-nothing else those folders hold reaches the process, and a load that fails stops the boot (`src/infisical.mts`, parent
-ADR-040). The tests never reach an Infisical.
+With the `INFISICAL_*` settings of the workspace's `env.shared.example`, `src/instrument.mts` then fills every variable
+above that is still unset, `NODE_ENV`, `DATABASE_URL_TEST` and `QODANA_TOKEN` excepted, from the folders `/shared` and
+`/qpanel-admin-authenticated-authorization` of the Infisical project (`INFISICAL_SECRET_PATHS` names others). It runs in
+the preloaded module because koa-utils' Redis client reads the environment as `main.mts` imports it. What is already set
+wins, nothing else those folders hold reaches the process, and a load that fails stops the boot (`src/infisical.mts`,
+parent ADR-040).
+
+The tests and the Qodana gate ask Infisical only for a value that neither the shell nor an env file holds: the test
+settings (`DATABASE_URL_TEST`, `REDIS_*`) and `QODANA_TOKEN`, from the same two folders, which must both exist
+(`.githooks/gate-env.mjs`, parent ADR-041). Only names are printed. CI has no `INFISICAL_*` setting and never asks.
 
 ## Error reporting
 

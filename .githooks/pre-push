@@ -422,7 +422,8 @@ datastore_keys_missing() {
 }
 
 MISSING_KEYS="$(datastore_keys_missing)"
-if [ -n "$MISSING_KEYS" ]; then
+# With Infisical set up, the suite's loader fetches them, or says why it cannot (ADR-041).
+if [ -n "$MISSING_KEYS" ] && ! node .githooks/gate-env.mjs --configured; then
 	cat >&2 <<MSG
 
 ────────────────────────────────────────────────────────────────────────────
@@ -578,11 +579,12 @@ docker image inspect "$LINTER" > /dev/null 2>&1 ||
 	push_block "linter image $LINTER not present locally." \
 		"docker pull $LINTER"
 
-# Metadata check only — the value is never read here. qodana.sh loads the token
-# into the process env without printing it.
-{ [ -f "$ENV_FILE" ] && grep -q '^[[:space:]]*QODANA_TOKEN=' "$ENV_FILE"; } ||
-	push_block "no QODANA_TOKEN in $ENV_FILE — Qodana 2023.2+ refuses to start without it." \
-		'# get a project token from https://qodana.cloud, then:' \
+# Metadata check only: no value is read here. qodana.sh takes the token from the environment, this tree's env file or
+# Infisical (ADR-041), and never prints it.
+[ -n "${QODANA_TOKEN:-}" ] || grep -qsE "^[[:space:]]*QODANA_TOKEN[=][\"']?[^\"'[:space:]]" "$ENV_FILE" ||
+	node .githooks/gate-env.mjs --configured ||
+	push_block "no QODANA_TOKEN in the environment or in $ENV_FILE, and Infisical is not set up — Qodana 2023.2+ refuses to start without one." \
+		'# get a project token from https://qodana.cloud, then keep it in Infisical (README) or:' \
 		"echo 'QODANA_TOKEN=<token>' >> $ENV_FILE"
 
 echo "pre-push [7/7]: enforcing the Qodana gate ($LINTER)…"

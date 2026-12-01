@@ -534,7 +534,8 @@ datastore_keys_missing() {
 }
 
 MISSING_KEYS="$(datastore_keys_missing)"
-if [ -n "$MISSING_KEYS" ]; then
+# With Infisical set up, the suite's loader fetches them, or says why it cannot (ADR-041).
+if [ -n "$MISSING_KEYS" ] && ! node "$ROOT/.githooks/gate-env.mjs" --configured; then
 	gate_block "the coverage gate needs the PostgreSQL test database (DATABASE_URL_TEST, role qpanel_test_app) and the Redis cluster (REDIS_*, key prefix REDIS_KEY plus test:), and these keys have no value (names only): $MISSING_KEYS" \
 		'# values: env.example lists each key and where it comes from. The shared ones live in the' \
 		'# workspace .env.shared (cp env.shared.example .env.shared; cp envrc .envrc; direnv allow)' \
@@ -615,11 +616,12 @@ if ! docker image inspect "$LINTER" > /dev/null 2>&1; then
 		"docker pull $LINTER"
 fi
 
-# Metadata check only — the value is never read here. qodana.sh loads the token
-# into the process env without printing it.
-if [ ! -f "$ENV_FILE" ] || ! grep -q '^[[:space:]]*QODANA_TOKEN=' "$ENV_FILE"; then
-	gate_block "no QODANA_TOKEN in $ENV_FILE — Qodana 2023.2+ refuses to start without it." \
-		'# get a project token from https://qodana.cloud, then:' \
+# Metadata check only: no value is read here. qodana.sh takes the token from the environment, this tree's env file or
+# Infisical (ADR-041), and never prints it.
+if [ -z "${QODANA_TOKEN:-}" ] && ! grep -qsE "^[[:space:]]*QODANA_TOKEN[=][\"']?[^\"'[:space:]]" "$ENV_FILE" &&
+	! node "$ROOT/.githooks/gate-env.mjs" --configured; then
+	gate_block "no QODANA_TOKEN in the environment or in $ENV_FILE, and Infisical is not set up — Qodana 2023.2+ refuses to start without one." \
+		'# get a project token from https://qodana.cloud, then keep it in Infisical (README) or:' \
 		"echo 'QODANA_TOKEN=<token>' >> $ENV_FILE"
 fi
 

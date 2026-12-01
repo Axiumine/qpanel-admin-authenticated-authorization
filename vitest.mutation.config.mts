@@ -1,3 +1,5 @@
+import './test/support/gateEnv.mts'
+
 import { createRequire } from 'node:module'
 
 import { defineConfig } from 'vitest/config'

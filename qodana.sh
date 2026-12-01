@@ -21,16 +21,19 @@ cd "$(dirname "$0")"
 . .githooks/env-file.sh
 ENV_FILE="$(qpanel_env_file .env "$PWD")"
 
-if [[ ! -f $ENV_FILE ]]; then
-	echo "qodana.sh: $ENV_FILE not found (no env file next to this script, nor in a main working tree)" >&2
-	exit 1
+# QODANA_TOKEN: that file, else the environment, else Infisical (ADR-041). Take everything after the first '=', strip one
+# optional layer of surrounding single/double quotes. Never echo the value.
+token=''
+if [[ -f $ENV_FILE ]]; then
+	token="$(grep -E '^[[:space:]]*QODANA_TOKEN[[:space:]]*=' "$ENV_FILE" | tail -n1 | cut -d= -f2- | sed -e 's/^[[:space:]]*//' -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'\$//" || true)"
 fi
-
-# Read QODANA_TOKEN only. Take everything after the first '=', strip one optional
-# layer of surrounding single/double quotes. Never echo the value.
-QODANA_TOKEN="$(grep -E '^[[:space:]]*QODANA_TOKEN[[:space:]]*=' "$ENV_FILE" | tail -n1 | cut -d= -f2- | sed -e 's/^[[:space:]]*//' -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'\$//")"
+[[ -z $token ]] || QODANA_TOKEN="$token"
+if [[ -z "${QODANA_TOKEN:-}" && -z "${QPANEL_GATE_ENV:-}" ]]; then
+	# Once: this script again, with what gate-env fetched in its environment.
+	QPANEL_GATE_ENV=1 exec node .githooks/gate-env.mjs QODANA_TOKEN -- ./qodana.sh "$@"
+fi
 if [[ -z "${QODANA_TOKEN:-}" ]]; then
-	echo "qodana.sh: QODANA_TOKEN missing or empty in $ENV_FILE" >&2
+	echo "qodana.sh: no QODANA_TOKEN in $ENV_FILE, in the environment or in Infisical" >&2
 	exit 1
 fi
 export QODANA_TOKEN
