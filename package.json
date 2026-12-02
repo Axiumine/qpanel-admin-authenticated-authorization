@@ -27,7 +27,7 @@
   "dependencies": {
     "@apollo/server": "^5.5.2",
     "@as-integrations/koa": "^3.0.0",
-    "@axiumine/koa-utils": "^9.3.0",
+    "@axiumine/koa-utils": "^12.0.0",
     "@sentry/node": "10.78.0",
     "@thedoctorweb_agency/qpanel-common": "^0.9.0",
     "graphql": "^16",
