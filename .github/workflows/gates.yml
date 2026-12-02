@@ -292,6 +292,8 @@ jobs:
           {
             echo 'REDIS_IS_CLUSTER=1'
             echo 'REDIS_USERNAME=qpanel_dev'
+            # koa-utils 12 builds its client only with REDIS_KEY (the user plus a colon), whatever the test prefix
+            echo 'REDIS_KEY=qpanel_dev:'
             echo "REDIS_PASSWORD=$CI_REDIS_USER_PASSWORD"
             for i in 1 2 3; do
               echo "REDIS_DB${i}_HOST=127.0.0.1"
