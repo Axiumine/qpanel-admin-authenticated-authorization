@@ -1,5 +1,7 @@
 # qpanel-admin-authenticated-authorization
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Axiumine/qpanel-admin-authenticated-authorization/badge)](https://scorecard.dev/viewer/?uri=github.com/Axiumine/qpanel-admin-authenticated-authorization)
+
 qPanel's refresh service (port **4142**): it trades the signed refresh cookie for a new access token and a new refresh cookie, and
 nothing else. Koa 3 and Apollo Server 5, one GraphQL endpoint, POST only.
 
@@ -216,3 +218,11 @@ score honest:
 
 ⚠️ What the check cannot see: Stryker keeps the reason of the first failed test only, a datastore failure inside the server reaches
 a test as a plain 500, and a mutant that timed out carries no such reason. The worker limit is what keeps these from happening.
+
+## Security
+
+Report a vulnerability in private: see [`SECURITY.md`](./SECURITY.md).
+
+## License
+
+AGPL-3.0-or-later (parent ADR-047): the full text is in [`LICENSE`](./LICENSE).

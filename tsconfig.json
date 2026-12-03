@@ -25,5 +25,5 @@
     // `mongoose` is not installed, so the declaration files are not checked: this service's own code still is, strictly.
     "skipLibCheck": true
   },
-  "include": ["src/**/*.mts", "test/**/*.mts", "scripts/**/*.mts", "*.mts"]
+  "include": ["src/**/*.mts", "test/**/*.mts", "test/property/**/*.ts", "scripts/**/*.mts", "*.mts"]
 }

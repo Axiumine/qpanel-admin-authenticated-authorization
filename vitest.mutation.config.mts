@@ -19,6 +19,7 @@ const graphql = createRequire(import.meta.url).resolve('graphql')
 export default defineConfig({
   resolve: { alias: [{ find: /^graphql$/, replacement: graphql }] },
   test: {
+    // `.mts` only: the property-based tests (test/property/*.ts) stay out, so that no random input decides whether a mutant dies.
     include: ['test/**/*.test.mts'],
     testTimeout: 30000,
     hookTimeout: 30000,

@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "qPanel admin refresh-token service: rotates the refresh cookie and mints a new access token",
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "engines": {
     "node": "^26.13.1"
@@ -59,6 +60,7 @@
     "eslint-plugin-n": "^18.6.0",
     "eslint-plugin-promise": "^7.3.0",
     "eslint-plugin-simple-import-sort": "^14.0.0",
+    "fast-check": "^4.11.0",
     "prettier": "^3.10.1",
     "ts-node": "^10.9.2",
     "typescript": "^6",
@@ -66,6 +68,9 @@
     "vitest": "^5"
   },
   "resolutions": {
+    "minimatch@npm:~10.2.4": "npm:^11.0.9",
+    "qs@npm:6.15.1": "npm:^6.17.1",
+    "tar@npm:^7.5.7": "npm:^8.0.5",
     "@graphql-tools/utils@npm:^10.9.1 || ^11.0.0 || >=12.0.0 <12.0.2": "npm:^12.1.0"
   }
 }
