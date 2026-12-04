@@ -1,6 +1,6 @@
 // Property-based tests of the endpoint as a stranger reaches it: any cookie, header and body. The server is the real one; its
 // Redis only records that it was reached. Left out of the mutation run on purpose (vitest.mutation.config.mts).
-import { createKeyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
+import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
 import fc from 'fast-check'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 

@@ -1,5 +1,5 @@
-import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import type { Keyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
+import type { Database } from '@axiumine/qpanel-common/db/schema'
+import type { Keyspace } from '@axiumine/qpanel-common/session/keyspace'
 import { type Kysely, sql } from 'kysely'
 
 /** Rejects when a datastore this service needs does not answer. Resolves with nothing: the caller learns healthy or not. */

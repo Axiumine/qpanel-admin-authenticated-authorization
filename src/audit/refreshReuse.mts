@@ -1,6 +1,6 @@
 import { isIP } from 'node:net'
 
-import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import type { Database } from '@axiumine/qpanel-common/db/schema'
 import type { Kysely } from 'kysely'
 
 /** The `audit_event.action` of a consumed refresh token presented again after the grace window (docs/data-model.md). */

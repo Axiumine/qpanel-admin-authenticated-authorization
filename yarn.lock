@@ -319,6 +319,17 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@axiumine/qpanel-common@npm:^0.11.0":
+  version: 0.11.0
+  resolution: "@axiumine/qpanel-common@npm:0.11.0"
+  dependencies:
+    "@types/pg": "npm:^8.23.1"
+    kysely: "npm:^0.29.9"
+    pg: "npm:^8.23.1"
+  checksum: 10c0/a3f6620d8eb6c9a0ab22b94e5ed222243eb1c58db99d89d02b52e203ecc51b2b05cb465013ea3173b951b203d4cdfad7ff076fad0ea66c0e98e1b3e89fc53d06
+  languageName: node
+  linkType: hard
+
 "@babel/code-frame@npm:^8.0.6":
   version: 8.0.6
   resolution: "@babel/code-frame@npm:8.0.6"
@@ -1910,39 +1921,17 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@thedoctorweb_agency/qpanel-common@npm:^0.2.0":
-  version: 0.2.0
-  resolution: "@thedoctorweb_agency/qpanel-common@npm:0.2.0"
+"@thedoctorweb_agency/qpanel-db-setup@npm:^0.8.0":
+  version: 0.8.0
+  resolution: "@thedoctorweb_agency/qpanel-db-setup@npm:0.8.0"
   dependencies:
-    "@types/pg": "npm:^8.23.1"
-    kysely: "npm:^0.29.9"
-    pg: "npm:^8.23.1"
-  checksum: 10c0/4443f3bc252272404b80fb3d9d26799ca77b6634b942a90aacfd520fbae6ec41bc8604d1dc99d7783667b7fe8585eddaf796bfccc92cbeb1ecfe6f2538bd10fa
-  languageName: node
-  linkType: hard
-
-"@thedoctorweb_agency/qpanel-common@npm:^0.9.0":
-  version: 0.9.0
-  resolution: "@thedoctorweb_agency/qpanel-common@npm:0.9.0"
-  dependencies:
-    "@types/pg": "npm:^8.23.1"
-    kysely: "npm:^0.29.9"
-    pg: "npm:^8.23.1"
-  checksum: 10c0/2337d52aa5c6dbc278bbf74c6583cf1e9361106daea2e169afcc1b88511942bb8ed76d781d07cb7559e9d9b4d4a419ad5df1d8ec55dd04fa9b8ebeedc50c9ce4
-  languageName: node
-  linkType: hard
-
-"@thedoctorweb_agency/qpanel-db-setup@npm:^0.1.0":
-  version: 0.1.0
-  resolution: "@thedoctorweb_agency/qpanel-db-setup@npm:0.1.0"
-  dependencies:
-    "@thedoctorweb_agency/qpanel-common": "npm:^0.2.0"
+    "@axiumine/qpanel-common": "npm:^0.11.0"
     kysely: "npm:^0.29.9"
     pg: "npm:^8.23.1"
     redis: "npm:^6"
   bin:
     qpanel-db-setup: dist/src/bin.mjs
-  checksum: 10c0/b973aaa8ac40251998f50d88302c2639a3fc2639f951e563e9e4dbc505207ee3e923cae683cfa7683056e9819d92443c7eee19084b2bddb9494798694f96cd23
+  checksum: 10c0/85076efb449030415325502f4ff93c77536b5598dba0d68d1c21d80626afb23ae2e8a8b1e4c2fe61d04aeb2603ddb32d718d8e02cbbb8aaf9c81a00742b978f3
   languageName: node
   linkType: hard
 
@@ -4985,13 +4974,13 @@ __metadata:
     "@as-integrations/koa": "npm:^3.0.0"
     "@axiumine/eslint-config-be": "npm:^2.0.2"
     "@axiumine/koa-utils": "npm:^12.0.0"
+    "@axiumine/qpanel-common": "npm:^0.11.0"
     "@eslint/eslintrc": "npm:^3.3.7"
     "@eslint/js": "npm:^10.0.1"
     "@sentry/node": "npm:10.78.0"
     "@stryker-mutator/core": "npm:^10.1.1"
     "@stryker-mutator/vitest-runner": "npm:^10.1.1"
-    "@thedoctorweb_agency/qpanel-common": "npm:^0.9.0"
-    "@thedoctorweb_agency/qpanel-db-setup": "npm:^0.1.0"
+    "@thedoctorweb_agency/qpanel-db-setup": "npm:^0.8.0"
     "@types/keygrip": "npm:^1.0.6"
     "@types/koa": "npm:^3.0.3"
     "@types/koa-bodyparser": "npm:^4.3.13"

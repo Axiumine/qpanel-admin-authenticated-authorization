@@ -2,9 +2,9 @@ import { randomBytes } from 'node:crypto'
 import net from 'node:net'
 
 import { ApolloServer } from '@apollo/server'
-import { KeygripError, SessionInputError } from '@thedoctorweb_agency/qpanel-common/session/errors'
-import { readKek, seedKeygrip } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
-import { createKeyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
+import { KeygripError, SessionInputError } from '@axiumine/qpanel-common/session/errors'
+import { readKek, seedKeygrip } from '@axiumine/qpanel-common/session/keygrip'
+import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest'
 
 /** What the module under test sees of Redis and of the database factory: both are stand-ins, and every call is recorded. */
@@ -35,8 +35,8 @@ vi.mock('@axiumine/koa-utils/dataSources/Redis', () => ({
   RedisConnect: world.RedisConnect,
   RedisDisconnect: world.RedisDisconnect
 }))
-vi.mock('@thedoctorweb_agency/qpanel-common/db/createDatabase', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@thedoctorweb_agency/qpanel-common/db/createDatabase')>()),
+vi.mock('@axiumine/qpanel-common/db/createDatabase', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@axiumine/qpanel-common/db/createDatabase')>()),
   createDatabase: world.createDatabase
 }))
 

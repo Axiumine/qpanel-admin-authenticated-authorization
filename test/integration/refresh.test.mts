@@ -1,8 +1,8 @@
-import { ADMIN_ID } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import { hashSessionToken } from '@thedoctorweb_agency/qpanel-common/session/digest'
-import { RATE_LIMITS } from '@thedoctorweb_agency/qpanel-common/session/rateLimit'
-import { logoutSession } from '@thedoctorweb_agency/qpanel-common/session/revoke'
-import { readAccessSession, type SessionStore } from '@thedoctorweb_agency/qpanel-common/session/sessionData'
+import { ADMIN_ID } from '@axiumine/qpanel-common/db/schema'
+import { hashSessionToken } from '@axiumine/qpanel-common/session/digest'
+import { RATE_LIMITS } from '@axiumine/qpanel-common/session/rateLimit'
+import { logoutSession } from '@axiumine/qpanel-common/session/revoke'
+import { readAccessSession, type SessionStore } from '@axiumine/qpanel-common/session/sessionData'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { ADMIN_EMAIL, openWorld, refreshTokenOf, type World } from '../support/world.mts'

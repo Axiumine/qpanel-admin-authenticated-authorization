@@ -7,7 +7,7 @@ nothing else. Koa 3 and Apollo Server 5, one GraphQL endpoint, POST only.
 
 Read the workspace [`../../CLAUDE.md`](../../CLAUDE.md) first, then [`CLAUDE.md`](./CLAUDE.md) here for the rules of every change, and [`docs/traps.md`](./docs/traps.md) for the traps by task.
 The reference is the blueprint's `marketplace-dev-admin-authenticated-authorization`; the session rules live in the published
-`@thedoctorweb_agency/qpanel-common` (its README, §Sessions).
+`@axiumine/qpanel-common` (its README, §Sessions).
 
 ## What it does
 

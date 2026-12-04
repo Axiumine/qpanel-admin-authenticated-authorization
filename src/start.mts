@@ -1,8 +1,8 @@
 import { redisClient, RedisConnect, RedisDisconnect } from '@axiumine/koa-utils/dataSources/Redis'
-import { createDatabase } from '@thedoctorweb_agency/qpanel-common/db/createDatabase'
-import { KEYGRIP_ALGORITHM, readKek, readKeygrip } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
-import { createKeyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
-import type { SessionStore } from '@thedoctorweb_agency/qpanel-common/session/sessionData'
+import { createDatabase } from '@axiumine/qpanel-common/db/createDatabase'
+import { KEYGRIP_ALGORITHM, readKek, readKeygrip } from '@axiumine/qpanel-common/session/keygrip'
+import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
+import type { SessionStore } from '@axiumine/qpanel-common/session/sessionData'
 import Keygrip from 'keygrip'
 import { sql } from 'kysely'
 

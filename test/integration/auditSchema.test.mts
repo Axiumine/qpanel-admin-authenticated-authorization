@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import { ADMIN_ID } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import { ADMIN_ID } from '@axiumine/qpanel-common/db/schema'
 import { sql } from 'kysely'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 

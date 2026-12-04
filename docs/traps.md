@@ -107,7 +107,7 @@ from `scripts/mutation-infra.mjs` to get a push through.
   `^12.1.0`, which the rest of the tree already uses. Drop it when an Apollo release lifts its cap.
 - **CI builds `qpanel_test` from `@thedoctorweb_agency/qpanel-db-setup`**, a devDependency: its `sql/bootstrap.sql`, then `yarn qpanel-db-setup migrate up --test` (README, §CI). A new migration reaches this repo's CI by a release of that package and a range bump here. Never
   copy a table or a role into this repo, and never give the tests a migrator URL: the job sets it on the migrate step alone.
-- **`qodana.yaml` allows `AGPL-3.0-or-later`** for `@thedoctorweb_agency/qpanel-common`, `@thedoctorweb_agency/qpanel-db-setup` and
+- **`qodana.yaml` allows `AGPL-3.0-or-later`** for `@axiumine/qpanel-common`, `@thedoctorweb_agency/qpanel-db-setup` and
   `@axiumine/koa-utils`, for those licences only.
 - **`semgrep` is native here**, and the trivy gate needs a writable cache: if `~/.cache/trivy/db` is owned by root, run it with
   `TRIVY_CACHE_DIR` pointing elsewhere.

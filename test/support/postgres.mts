@@ -1,4 +1,4 @@
-import { createDatabase } from '@thedoctorweb_agency/qpanel-common/db/createDatabase'
+import { createDatabase } from '@axiumine/qpanel-common/db/createDatabase'
 
 import { requireEnv } from './env.mts'
 

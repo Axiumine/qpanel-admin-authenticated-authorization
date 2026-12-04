@@ -1,15 +1,15 @@
 import net from 'node:net'
 
-import { ADMIN_ID } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import { RefreshRaceRetryError, RefreshRefusedError } from '@thedoctorweb_agency/qpanel-common/session/errors'
-import { KEYGRIP_ALGORITHM } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
-import { createKeyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
+import { ADMIN_ID } from '@axiumine/qpanel-common/db/schema'
+import { RefreshRaceRetryError, RefreshRefusedError } from '@axiumine/qpanel-common/session/errors'
+import { KEYGRIP_ALGORITHM } from '@axiumine/qpanel-common/session/keygrip'
+import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
 import Keygrip from 'keygrip'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const lifecycle = vi.hoisted(() => ({ resolveRefreshSession: vi.fn(), rotateSession: vi.fn() }))
 
-vi.mock('@thedoctorweb_agency/qpanel-common/session/lifecycle', () => lifecycle)
+vi.mock('@axiumine/qpanel-common/session/lifecycle', () => lifecycle)
 
 import { BODY_LIMIT, createServer, listen, type ServerDeps } from '../../src/server.mts'
 import { createFakeDatabase } from '../support/fakeDatabase.mts'

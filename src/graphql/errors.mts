@@ -1,13 +1,13 @@
 import { throwInternalError } from '@axiumine/koa-utils/graphQL/throw/throwInternalError'
 import { throwRefreshTokenExpiredOrDeleted } from '@axiumine/koa-utils/graphQL/throw/throwRefreshTokenExpiredOrDeleted'
 import { throwTooManyRequestsError } from '@axiumine/koa-utils/graphQL/throw/throwTooManyRequestsError'
-import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import type { Database } from '@axiumine/qpanel-common/db/schema'
 import {
   RateLimitError,
   REFRESH_RACE_RETRY_CODE,
   RefreshRaceRetryError,
   RefreshRefusedError
-} from '@thedoctorweb_agency/qpanel-common/session/errors'
+} from '@axiumine/qpanel-common/session/errors'
 import { GraphQLError } from 'graphql'
 import type { Kysely } from 'kysely'
 

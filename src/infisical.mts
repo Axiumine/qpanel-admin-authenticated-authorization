@@ -1,9 +1,5 @@
 // The secrets this service takes from the owner's Infisical (parent ADR-040). The client is qpanel-common's.
-import {
-  describeInfisicalLoad,
-  type InfisicalFetch,
-  loadInfisicalSecrets
-} from '@thedoctorweb_agency/qpanel-common/config/infisical'
+import { describeInfisicalLoad, type InfisicalFetch, loadInfisicalSecrets } from '@axiumine/qpanel-common/config/infisical'
 
 import { REQUIRED_ENV_VARS, SERVICE_NAME } from './config.mts'
 

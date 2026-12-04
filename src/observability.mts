@@ -1,5 +1,5 @@
+import { buildSentryOptions } from '@axiumine/qpanel-common/observability/sentry'
 import type * as Sentry from '@sentry/node'
-import { buildSentryOptions } from '@thedoctorweb_agency/qpanel-common/observability/sentry'
 
 /** What replaces the message of every exception that is sent. */
 export const WITHHELD = '[Filtered]'

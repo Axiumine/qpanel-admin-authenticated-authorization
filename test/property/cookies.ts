@@ -1,6 +1,6 @@
 // `Cookie` headers a stranger might send: the two names of the pair in every order and number, look-alike names, and values
 // that are right, signed by another key, or noise. `TOKEN` is the one token ever signed with the service's key.
-import { KEYGRIP_ALGORITHM } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
+import { KEYGRIP_ALGORITHM } from '@axiumine/qpanel-common/session/keygrip'
 import fc from 'fast-check'
 import Keygrip from 'keygrip'
 

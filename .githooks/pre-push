@@ -258,9 +258,8 @@ fi
 # question. A security check that cannot report is indistinguishable from a
 # passing one.
 #
-# Not `yarn audit`: `yarn npm audit` cannot see the unpublished private
-# @thedoctorweb_agency/qpanel-common, and `npm audit` needs a package-lock.json this
-# workspace does not have. Trivy reads yarn.lock natively, Yarn 4 format included.
+# Not `yarn audit`: `yarn npm audit` cannot see an unpublished private package,
+# and `npm audit` needs a package-lock.json this workspace does not have. Trivy reads yarn.lock natively, Yarn 4 format included.
 #
 # ⚠️ It suppresses devDependencies by default, and that is the property that makes
 # this gate keepable rather than the one everybody learns to bypass: an advisory

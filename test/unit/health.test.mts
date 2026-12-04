@@ -1,4 +1,4 @@
-import { createKeyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
+import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createCheckDependencies, healthResponse } from '../../src/health.mts'

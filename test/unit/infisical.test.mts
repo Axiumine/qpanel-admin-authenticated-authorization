@@ -1,4 +1,4 @@
-import type { InfisicalFetch } from '@thedoctorweb_agency/qpanel-common/config/infisical'
+import type { InfisicalFetch } from '@axiumine/qpanel-common/config/infisical'
 import { describe, expect, it, vi } from 'vitest'
 
 import { readConfig } from '../../src/config.mts'

@@ -27,7 +27,7 @@ image: jetbrains/qodana-js:2026.2
 # time devDependency: never imported by the sources, never present outside node_modules. MPL is per-file
 # copyleft and triggers on distributing *modified* covered files, which we neither modify nor distribute.
 #
-# AGPL-3.0-or-later covers @thedoctorweb_agency/qpanel-common, the workspace's own shared library, and
+# AGPL-3.0-or-later covers @axiumine/qpanel-common, the workspace's own shared library, and
 # @thedoctorweb_agency/qpanel-db-setup, the workspace's migrations package (a devDependency: CI builds the test schema from it),
 # which declare that licence from 0.1.0 on (their package.json and LICENSE). The same accommodation the blueprint makes for
 # @axiumine/koa-utils: it is for that licence only, not a general licence for copyleft dependencies.

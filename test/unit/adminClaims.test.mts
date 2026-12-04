@@ -1,5 +1,5 @@
-import { ADMIN_ID } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import { RefreshRefusedError } from '@thedoctorweb_agency/qpanel-common/session/errors'
+import { ADMIN_ID } from '@axiumine/qpanel-common/db/schema'
+import { RefreshRefusedError } from '@axiumine/qpanel-common/session/errors'
 import { describe, expect, it, vi } from 'vitest'
 
 import { createReadClaims } from '../../src/auth/adminClaims.mts'

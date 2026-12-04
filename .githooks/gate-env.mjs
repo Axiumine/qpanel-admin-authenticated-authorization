@@ -17,7 +17,7 @@ import tls from 'node:tls'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseEnv } from 'node:util'
 
-const CLIENT = '@thedoctorweb_agency/qpanel-common/config/infisical'
+const CLIENT = '@axiumine/qpanel-common/config/infisical'
 
 // Any one of them means somebody asked for Infisical: the client refuses a set with a gap in it.
 const SETTINGS = [

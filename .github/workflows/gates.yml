@@ -4,7 +4,7 @@
 # ⚠️ Every job of every workflow runs on the owner's self-hosted runners and never on a
 # GitHub-hosted image: `runs-on: [self-hosted, Linux, X64]`. The runners never use the
 # LAN: they install straight from npmjs.org, and the read-only npm token that lets
-# Yarn fetch the private @thedoctorweb_agency/qpanel-* packages lives in the runner user's
+# Yarn fetch the private @thedoctorweb_agency/qpanel-db-setup lives in the runner user's
 # home Yarn config, on the runner host. Nothing about it is in this file, and this file
 # references no secret.
 #

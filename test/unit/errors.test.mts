@@ -1,10 +1,10 @@
-import { ADMIN_ID } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import { ADMIN_ID } from '@axiumine/qpanel-common/db/schema'
 import {
   RateLimitError,
   RefreshRaceRetryError,
   type RefreshRefusal,
   RefreshRefusedError
-} from '@thedoctorweb_agency/qpanel-common/session/errors'
+} from '@axiumine/qpanel-common/session/errors'
 import { GraphQLError } from 'graphql'
 import { describe, expect, it, vi } from 'vitest'
 

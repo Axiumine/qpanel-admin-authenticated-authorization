@@ -1,4 +1,4 @@
-import { createDatabaseFromDialect } from '@thedoctorweb_agency/qpanel-common/db/createDatabase'
+import { createDatabaseFromDialect } from '@axiumine/qpanel-common/db/createDatabase'
 import {
   type DatabaseConnection,
   type Dialect,

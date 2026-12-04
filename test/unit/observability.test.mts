@@ -1,14 +1,14 @@
+import { ADMIN_ID } from '@axiumine/qpanel-common/db/schema'
+import { RefreshRefusedError } from '@axiumine/qpanel-common/session/errors'
+import { KEYGRIP_ALGORITHM } from '@axiumine/qpanel-common/session/keygrip'
+import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
 import * as Sentry from '@sentry/node'
-import { ADMIN_ID } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import { RefreshRefusedError } from '@thedoctorweb_agency/qpanel-common/session/errors'
-import { KEYGRIP_ALGORITHM } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
-import { createKeyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
 import Keygrip from 'keygrip'
 import { afterAll, beforeAll, describe, expect, it, type MockInstance, vi } from 'vitest'
 
 const lifecycle = vi.hoisted(() => ({ resolveRefreshSession: vi.fn(), rotateSession: vi.fn() }))
 
-vi.mock('@thedoctorweb_agency/qpanel-common/session/lifecycle', () => lifecycle)
+vi.mock('@axiumine/qpanel-common/session/lifecycle', () => lifecycle)
 
 import { type SentryApi, startSentry, WITHHELD, withholdText } from '../../src/observability.mts'
 import { reportError } from '../../src/report.mts'

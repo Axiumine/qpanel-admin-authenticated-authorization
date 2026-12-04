@@ -1,4 +1,4 @@
-import { KEYGRIP_ALGORITHM } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
+import { KEYGRIP_ALGORITHM } from '@axiumine/qpanel-common/session/keygrip'
 import { GraphQLError } from 'graphql'
 import Keygrip from 'keygrip'
 import { describe, expect, it } from 'vitest'

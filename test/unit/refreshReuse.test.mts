@@ -1,4 +1,4 @@
-import { ADMIN_ID } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import { ADMIN_ID } from '@axiumine/qpanel-common/db/schema'
 import { describe, expect, it, vi } from 'vitest'
 
 import { MAX_USER_AGENT_LENGTH, recordRefreshReuse, REFRESH_REUSE_ACTION } from '../../src/audit/refreshReuse.mts'

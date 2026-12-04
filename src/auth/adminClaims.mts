@@ -1,6 +1,6 @@
-import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import { RefreshRefusedError } from '@thedoctorweb_agency/qpanel-common/session/errors'
-import type { SessionClaims } from '@thedoctorweb_agency/qpanel-common/session/sessionData'
+import type { Database } from '@axiumine/qpanel-common/db/schema'
+import { RefreshRefusedError } from '@axiumine/qpanel-common/session/errors'
+import type { SessionClaims } from '@axiumine/qpanel-common/session/sessionData'
 import type { Kysely } from 'kysely'
 
 /** What `resolveRefreshSession` asks for: the claims the next access hash will carry, read from the account, not from a token. */

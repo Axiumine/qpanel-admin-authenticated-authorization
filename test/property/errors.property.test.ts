@@ -1,6 +1,6 @@
 // Property-based tests of what a failed refresh tells the client: one answer, whatever the reason. Left out of the mutation
 // run on purpose (vitest.mutation.config.mts).
-import { type RefreshRefusal, RefreshRefusedError } from '@thedoctorweb_agency/qpanel-common/session/errors'
+import { type RefreshRefusal, RefreshRefusedError } from '@axiumine/qpanel-common/session/errors'
 import fc from 'fast-check'
 import { GraphQLError } from 'graphql'
 import { describe, expect, it, vi } from 'vitest'

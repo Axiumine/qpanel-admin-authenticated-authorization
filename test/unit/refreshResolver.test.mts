@@ -1,14 +1,14 @@
-import { ADMIN_ID } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import { RateLimitError, RefreshRefusedError } from '@thedoctorweb_agency/qpanel-common/session/errors'
-import { KEYGRIP_ALGORITHM } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
-import { createKeyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
+import { ADMIN_ID } from '@axiumine/qpanel-common/db/schema'
+import { RateLimitError, RefreshRefusedError } from '@axiumine/qpanel-common/session/errors'
+import { KEYGRIP_ALGORITHM } from '@axiumine/qpanel-common/session/keygrip'
+import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
 import { graphql, GraphQLError, printSchema } from 'graphql'
 import Keygrip from 'keygrip'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const lifecycle = vi.hoisted(() => ({ resolveRefreshSession: vi.fn(), rotateSession: vi.fn() }))
 
-vi.mock('@thedoctorweb_agency/qpanel-common/session/lifecycle', () => lifecycle)
+vi.mock('@axiumine/qpanel-common/session/lifecycle', () => lifecycle)
 
 import type { ReadClaims } from '../../src/auth/adminClaims.mts'
 import type { ResolverContext } from '../../src/graphql/context.mts'
