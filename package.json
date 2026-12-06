@@ -26,7 +26,7 @@
     "postinstall": "yarn run hooks:install"
   },
   "dependencies": {
-    "@apollo/server": "^5.5.2",
+    "@apollo/server": "^5.5.4",
     "@as-integrations/koa": "^3.0.0",
     "@axiumine/koa-utils": "^12.0.0",
     "@axiumine/qpanel-common": "^0.11.0",
