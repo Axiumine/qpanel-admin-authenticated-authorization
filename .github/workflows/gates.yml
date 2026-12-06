@@ -3,10 +3,8 @@
 #
 # ⚠️ Every job of every workflow runs on the owner's self-hosted runners and never on a
 # GitHub-hosted image: `runs-on: [self-hosted, Linux, X64]`. The runners never use the
-# LAN: they install straight from npmjs.org, and the read-only npm token that lets
-# Yarn fetch the private @thedoctorweb_agency/qpanel-db-setup lives in the runner user's
-# home Yarn config, on the runner host. Nothing about it is in this file, and this file
-# references no secret.
+# LAN: they install straight from npmjs.org, with no token: every qPanel package is public
+# (parent ADR-045, ADR-048). This file references no secret.
 #
 # ⚠️ The job id and name `gates` must not be renamed: a branch protection rule, the day
 # the plan allows one, refers to it by that exact string.
@@ -176,7 +174,7 @@ jobs:
           docker exec -i ${{ job.services.postgres.id }}
           psql -U postgres -v ON_ERROR_STOP=1 -v env=test
           -v migrator_password="$CI_MIGRATOR_PASSWORD" -v app_password="$CI_APP_PASSWORD"
-          -f - < node_modules/@thedoctorweb_agency/qpanel-db-setup/sql/bootstrap.sql
+          -f - < node_modules/@axiumine/qpanel-db-setup/sql/bootstrap.sql
 
       # The app role's URL of the throwaway PostgreSQL, for every step below: the integration tests and Stryker read it from the
       # environment. The password is the job's own throwaway one, and the published port is only known here.

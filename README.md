@@ -188,8 +188,8 @@ trivy and lint only (workspace ADR-032, `.githooks/docs-only.sh`). Anything else
 ### CI and the schema it needs
 
 `gates.yml` runs the full suite, as the hooks do. The datastores are throwaway containers of the job: a PostgreSQL 18.7 service and a
-three-master Redis 8.10.3 cluster. The PostgreSQL schema is the real one, built by `@thedoctorweb_agency/qpanel-db-setup`, a
-devDependency of this service (the private package of ADR-022, which the runner's read-only npm token can fetch). The job runs the
+three-master Redis 8.10.3 cluster. The PostgreSQL schema is the real one, built by `@axiumine/qpanel-db-setup`, a
+devDependency of this service (the public package of ADR-022 and ADR-048). The job runs the
 package's `sql/bootstrap.sql` (`-v env=test`, throwaway passwords) as the container's superuser, then `yarn qpanel-db-setup migrate up
 --test` as `qpanel_test_migrator`; the tests themselves connect as `qpanel_test_app` and never see the migrator's URL. There is no
 hand copy of a table or a role in this repo. A new migration reaches this service's CI only after a release of `qpanel-db-setup` and

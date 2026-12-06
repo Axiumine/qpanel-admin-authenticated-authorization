@@ -14,10 +14,9 @@
 #
 # ⚠️ Dependabot runs on GitHub's own infrastructure unless the organisation setting moves it to
 # the self-hosted runners. qPanel needs that setting: no npm token lives on GitHub, ever, so
-# Dependabot can only resolve what npmjs.org serves publicly, and
-# @thedoctorweb_agency/qpanel-db-setup — a private package — is not among those. It is `ignore`d
-# below for that reason, and for the one in the comment next to it. @axiumine/qpanel-common is
-# public, and `ignore`d too: its range moves by hand, as the last step of its release.
+# Dependabot can only resolve what npmjs.org serves publicly, and @axiumine/qpanel-common and
+# @axiumine/qpanel-db-setup both are (ADR-045, ADR-048). Both are `ignore`d all the same, for the
+# reason in the comment next to each: its range moves by hand, as the last step of its release.
 #
 # ⚠️ YAML forbids tabs.
 version: 2
@@ -50,9 +49,9 @@ updates:
       # publish, owner approval), then each consumer moves. A bot PR arriving out of that order
       # would land the range move before — or instead of — the release it belongs to.
       - dependency-name: '@axiumine/qpanel-common'
-      # ⚠️ The same for @thedoctorweb_agency/qpanel-db-setup, the private package CI builds the test schema from: a release of it
+      # ⚠️ The same for @axiumine/qpanel-db-setup, the package CI builds the test schema from: a release of it
       # (a new migration) is followed by a hand-driven range bump here, never by a bot pull request.
-      - dependency-name: '@thedoctorweb_agency/qpanel-db-setup'
+      - dependency-name: '@axiumine/qpanel-db-setup'
 
   - package-ecosystem: 'github-actions'
     directory: '/'
