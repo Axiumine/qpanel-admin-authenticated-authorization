@@ -29,8 +29,10 @@ export interface FailureDeps {
  * - **`RateLimitError`** is 429 and **`RefreshRaceRetryError`** is 409 with its `code`, which the SPA branches on: it sends the
  *   request again with the cookie the winning tab just set. Nothing was minted and nothing was revoked.
  * - **`RefreshRefusedError`** is 498 for all four of its reasons (missing, replayed, capReached, malformed): the answer is the
- *   same, so a replayer learns nothing from it. A **replay** is a security event and is audited first; a write that fails is
- *   reported and never changes the answer, because the lineage is already revoked.
+ *   same, so a replayer learns nothing from it. A **replay** is a security event and is audited first, **once per revoked family**
+ *   (S-12): a consumed token can be replayed any number of times and only the first replay finds a session left to remove
+ *   (`error.revoked`), so only that one writes a row into an append-only table; a write that fails is reported and never changes
+ *   the answer, because the lineage is already revoked.
  * - **Anything else** is reported and answered as a generic 500: no message, no class, nothing about what broke.
  */
 export async function failRefresh(error: unknown, deps: FailureDeps, origin: RequestOrigin): Promise<never> {
@@ -45,7 +47,7 @@ export async function failRefresh(error: unknown, deps: FailureDeps, origin: Req
   }
 
   if (error instanceof RefreshRefusedError) {
-    if (error.reason === 'replayed' && error.familyId !== undefined) {
+    if (error.reason === 'replayed' && error.familyId !== undefined && error.revoked) {
       try {
         await recordRefreshReuse(deps.db, { familyId: error.familyId, adminId: error.adminId }, origin)
       } catch (auditError) {

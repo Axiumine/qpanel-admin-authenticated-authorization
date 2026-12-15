@@ -35,9 +35,9 @@ export function watchUncaught(emitter: Pick<EventEmitter, 'on'>, deps: ProcessDe
   emitter.on('uncaughtException', (error: unknown) => void onUncaughtException(error, deps))
 }
 
-/** The line printed once the port is bound. `*` is accurate: the server binds every interface. */
-export function listeningMessage(port: number, nodeEnv: string | undefined): string {
-  return `Serving http://*:${String(port)}${ENDPOINT} for ${nodeEnv ?? 'unknown'}.`
+/** The line printed once the port is bound: the address it is bound to, the port, the endpoint and the environment. */
+export function listeningMessage(host: string, port: number, nodeEnv: string | undefined): string {
+  return `Serving http://${host}:${String(port)}${ENDPOINT} for ${nodeEnv ?? 'unknown'}.`
 }
 
 /**

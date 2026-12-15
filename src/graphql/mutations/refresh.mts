@@ -1,6 +1,6 @@
 import { setLoginCookies } from '@axiumine/koa-utils/lib/setLoginCookies'
 import type { Database } from '@axiumine/qpanel-common/db/schema'
-import type { Keyspace } from '@axiumine/qpanel-common/session/keyspace'
+import type { SigningKeyspace } from '@axiumine/qpanel-common/session/keyspace'
 import { resolveRefreshSession, rotateSession } from '@axiumine/qpanel-common/session/lifecycle'
 import type { SessionStore } from '@axiumine/qpanel-common/session/sessionData'
 import { GraphQLNonNull } from 'graphql'
@@ -17,7 +17,7 @@ import { RefreshType } from '../types/RefreshType.mts'
 /** What `refresh` needs from the process. Everything is injected, so a test hands it fakes where the real thing cannot fail on demand. */
 export interface RefreshDeps {
   redis: SessionStore
-  keys: Keyspace
+  keys: SigningKeyspace
   /** The cookie-signing key set the app signs with: every key of the record, newest first. */
   keygrip: Keygrip
   readClaims: ReadClaims

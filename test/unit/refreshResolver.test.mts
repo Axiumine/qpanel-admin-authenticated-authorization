@@ -14,6 +14,7 @@ import type { ReadClaims } from '../../src/auth/adminClaims.mts'
 import type { ResolverContext } from '../../src/graphql/context.mts'
 import { createRefreshResolver, type RefreshDeps } from '../../src/graphql/mutations/refresh.mts'
 import { createSchema } from '../../src/graphql/schema.mts'
+import { TEST_SIGNER } from '../support/sessionKeys.mts'
 
 const KEY = 'unit-test-only-signing-material-not-a-secret'
 const TOKEN = '27119032-9043-4a9f-bd4c-9d06fd576290'
@@ -47,7 +48,7 @@ function fixture(headers: { cookie?: string; authorization?: string; 'user-agent
   const readClaims: ReadClaims = () => Promise.resolve({ email: 'admin@example.test' })
   const deps: RefreshDeps = {
     redis: { marker: 'redis' } as never,
-    keys: createKeyspace('qpanel_dev:test:unit:'),
+    keys: createKeyspace('qpanel_dev:test:unit:', TEST_SIGNER),
     keygrip,
     readClaims,
     db: {
@@ -235,7 +236,7 @@ describe('the refresh resolver, failure', () => {
   it('audits a replay with the address and the user agent of the request that presented the old token', async () => {
     const f = fixture({ cookie, 'user-agent': 'Mozilla/5.0 (replayer)' })
 
-    lifecycle.resolveRefreshSession.mockRejectedValue(new RefreshRefusedError('replayed', FAMILY, ADMIN_ID))
+    lifecycle.resolveRefreshSession.mockRejectedValue(new RefreshRefusedError('replayed', FAMILY, ADMIN_ID, true))
 
     expect(status(await failedWith(f))).toBe(498)
     expect(f.rows).toEqual([
@@ -248,6 +249,26 @@ describe('the refresh resolver, failure', () => {
         detail: '{"adminId":"1"}'
       }
     ])
+    // the audit row names the family and the account: not the token that was replayed, whole or hashed
+    expect(JSON.stringify(f.rows)).not.toContain(TOKEN)
+  })
+
+  // S-12: the first replay of a consumed token revokes the lineage; the ones after it find nothing left to remove.
+  it('writes no audit row for a replay that revoked nothing, and answers the same 498', async () => {
+    const first = fixture({ cookie })
+    const again = fixture({ cookie })
+
+    lifecycle.resolveRefreshSession.mockRejectedValueOnce(new RefreshRefusedError('replayed', FAMILY, ADMIN_ID, true))
+    lifecycle.resolveRefreshSession.mockRejectedValueOnce(new RefreshRefusedError('replayed', FAMILY, ADMIN_ID, false))
+
+    const answered = await failedWith(first)
+    const repeated = await failedWith(again)
+
+    expect(status(repeated)).toBe(498)
+    expect(repeated.toJSON()).toEqual(answered.toJSON())
+    expect(first.rows).toHaveLength(1)
+    expect(again.rows).toEqual([])
+    expect(again.report).not.toHaveBeenCalled()
   })
 
   it('reports an unexpected failure and answers a generic 500', async () => {

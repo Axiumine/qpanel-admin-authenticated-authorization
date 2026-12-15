@@ -12,12 +12,35 @@ import { ENDPOINT } from './config.mts'
 import type { ResolverContext } from './graphql/context.mts'
 import type { RefreshDeps } from './graphql/mutations/refresh.mts'
 import { createSchema } from './graphql/schema.mts'
+import { singleRootField } from './graphql/singleRootField.mts'
 import { type CheckDependencies, healthResponse } from './health.mts'
 
 export interface ServerDeps extends RefreshDeps {
   checkDependencies: CheckDependencies
-  nodeEnv: string | undefined
+  /** `NODE_ENV` is `development` or `test`: introspection is on. Otherwise it is off. */
+  introspection: boolean
   trustProxy: boolean
+}
+
+/**
+ * The most selections one operation may make, a fragment's counted every time it is spread. The one operation of this service
+ * makes under ten.
+ */
+export const MAX_RECURSIVE_SELECTIONS = 100
+
+/**
+ * Reads the JSON body, or fails with a fixed message. ⚠️ The parser's own message for a body that is not JSON quotes the body
+ * (V8's `Unexpected token 'h', "{"a": hunter2}" is not valid JSON`), and the error handler would answer it: a body that
+ * carries a password would come back in the response. A body that is too large keeps its own status and message.
+ */
+async function readBody(ctx: Koa.Context, parseBody: ReturnType<typeof bodyParser>): Promise<void> {
+  try {
+    await parseBody(ctx, () => Promise.resolve())
+  } catch (error) {
+    if ((error as { status?: number }).status !== 400) throw error
+
+    throwGraphQLError(400, 'Bad Request', 'The request body is not valid JSON.')
+  }
 }
 
 /** The largest request body: the one operation is a few dozen bytes, so anything near this is not a client of this service. */
@@ -34,12 +57,17 @@ export const BODY_LIMIT = '16kb'
  *   cross-site form post is refused by Apollo even if SameSite were not there.
  * - **The Keygrip set is the app's** (`app.keys`), so the `refresh_token.sig` cookie the resolver sets is signed with the
  *   same keys the resolver verifies against.
- * - Introspection is off in production. No stack trace ever reaches a response.
+ * - Introspection is on only when `NODE_ENV` is `development` or `test`. No stack trace ever reaches a response.
+ * - **An operation has one root field** (`singleRootField`), and at most `MAX_RECURSIVE_SELECTIONS` selections: an alias runs the
+ *   mutation again, and each run is a Redis round trip and a database read.
  */
 export async function createServer(deps: ServerDeps) {
   const app = new Koa()
 
   app.proxy = deps.trustProxy
+  // ⚠️ The one address nginx appended, the last of `X-Forwarded-For`: the ones before it are what the client wrote. Without a limit
+  // Koa takes the first, and a caller picks the address that is written to the audit rows and counted by the rate limits.
+  app.maxIpsCount = 1
   app.keys = deps.keygrip
   // Every error the handler below answers is emitted here too. 4xx are the client's doing; a 5xx is ours to report.
   app.on('error', (error: unknown, ctx: { status: number }) => {
@@ -51,8 +79,10 @@ export async function createServer(deps: ServerDeps) {
   const apolloServer = new ApolloServer<ResolverContext>({
     schema: createSchema(deps),
     plugins: [ApolloServerPluginDrainHttpServer({ httpServer })],
-    introspection: deps.nodeEnv !== 'production',
+    introspection: deps.introspection,
     includeStacktraceInErrorResponses: false,
+    maxRecursiveSelections: MAX_RECURSIVE_SELECTIONS,
+    validationRules: [singleRootField],
     csrfPrevention: true,
     // The process lifecycle is src/main.mts's: Apollo's own SIGINT/SIGTERM handlers would stop the server a second time behind
     // its back and raise the signal again, so the shutdown ran twice.
@@ -82,17 +112,19 @@ export async function createServer(deps: ServerDeps) {
       return throwGraphQLError(405, 'Method Not Allowed', 'Use POST.')
     }
 
-    return parseBody(ctx, () => graphql(ctx, next))
+    await readBody(ctx, parseBody)
+
+    return graphql(ctx, next)
   })
 
   return { app, httpServer, apolloServer }
 }
 
-/** Starts listening and answers the port actually bound (`0` asks the system for a free one). Binds every interface, on purpose: nginx and the health probe reach it by address. */
-export function listen(httpServer: http.Server, port: number): Promise<number> {
+/** Starts listening on `host` and answers the port actually bound (`0` asks the system for a free one). */
+export function listen(httpServer: http.Server, port: number, host: string): Promise<number> {
   return new Promise((resolve, reject) => {
     httpServer.once('error', reject)
-    httpServer.listen({ port }, () => {
+    httpServer.listen({ port, host }, () => {
       httpServer.off('error', reject)
       resolve((httpServer.address() as { port: number }).port)
     })

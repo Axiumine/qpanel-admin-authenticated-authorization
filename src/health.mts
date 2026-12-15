@@ -30,6 +30,27 @@ export function createCheckDependencies(
   }
 }
 
+/** How long a probe answer is kept, in milliseconds. `/health` reaches nobody who needs a fresher one, and it costs two datastore calls. */
+export const HEALTH_CACHE_MS = 3000
+
+/**
+ * `check`, remembered for `ttlMs` (healthy or not), the running one shared: a burst of `/health` requests, from a monitor or from
+ * anyone who can reach the port, makes one probe, not one each, and so cannot use up the pool the refresh itself needs.
+ */
+export function cachedCheck(check: CheckDependencies, ttlMs: number, now: () => number = Date.now): CheckDependencies {
+  let last: { readonly at: number; readonly answer: Promise<void> } | undefined
+
+  return () => {
+    const at = now()
+
+    if (last !== undefined && at - last.at < ttlMs) return last.answer
+
+    last = { at, answer: check() }
+
+    return last.answer
+  }
+}
+
 /** The body of `/health`: a status and the time, and never a word about which dependency failed. */
 export async function healthResponse(
   check: CheckDependencies,

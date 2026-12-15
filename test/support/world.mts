@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 
 import { ADMIN_ID, type Database } from '@axiumine/qpanel-common/db/schema'
 import { KEYGRIP_ALGORITHM, readKek, readKeygrip, seedKeygrip } from '@axiumine/qpanel-common/session/keygrip'
-import { createKeyspace, type Keyspace } from '@axiumine/qpanel-common/session/keyspace'
+import { createKeyspace, type SigningKeyspace } from '@axiumine/qpanel-common/session/keyspace'
 import { createSession } from '@axiumine/qpanel-common/session/lifecycle'
 import type { SessionStore } from '@axiumine/qpanel-common/session/sessionData'
 import Keygrip from 'keygrip'
@@ -15,6 +15,7 @@ import type { Report } from '../../src/report.mts'
 import { createServer, listen, type ServerDeps } from '../../src/server.mts'
 import { openTestDatabase } from './postgres.mts'
 import { openRedisTestRun, type RedisTestRun } from './redis.mts'
+import { TEST_SIGNER } from './sessionKeys.mts'
 
 export const ADMIN_EMAIL = 'admin@example.test'
 
@@ -37,7 +38,8 @@ export interface Login {
 
 export interface World {
   run: RedisTestRun
-  keys: Keyspace
+  /** The run's keyspace, holding the signer the service holds: what `login` and the rotation write is signed with it. */
+  keys: SigningKeyspace
   db: Kysely<Database>
   kekText: string
   keygrip: Keygrip
@@ -63,7 +65,7 @@ const REFRESH = JSON.stringify({ query: 'mutation { refresh { status accessToken
  */
 export async function openWorld(): Promise<World> {
   const run = await openRedisTestRun()
-  const keys = createKeyspace(run.prefix)
+  const keys = createKeyspace(run.prefix, TEST_SIGNER)
   const kekText = randomBytes(32).toString('base64')
   const store = run.cluster as unknown as SessionStore & Parameters<typeof seedKeygrip>[0]
 
@@ -104,11 +106,11 @@ export async function openWorld(): Promise<World> {
         db,
         report,
         checkDependencies: () => Promise.resolve(),
-        nodeEnv: 'test',
+        introspection: true,
         trustProxy: false,
         ...overrides
       })
-      const port = await listen(created.httpServer, 0)
+      const port = await listen(created.httpServer, 0, '127.0.0.1')
       const handle = { url: `http://127.0.0.1:${String(port)}`, stop: () => created.apolloServer.stop() }
 
       servers.push(handle)

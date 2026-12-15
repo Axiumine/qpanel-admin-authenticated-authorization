@@ -57,9 +57,30 @@ permissions:
   contents: read
   actions: read
 
+# S-40: a new push to a pull request cancels the run of the one before it. A push to `main` never cancels and never waits for another: its group
+# is the run's own id, so every commit of `main` is judged.
+concurrency:
+  group: gates-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  # Owner rule (2026-12-14, parent ADR-051): a pull request from outside the Axiumine team waits for an Axiumine developer's approval
+  # before any job reaches a runner, Dependabot's included. The environment `pr-approval` holds the reviewers; this job only waits in it,
+  # and `gates` needs it. A push and a tag skip it. Until the environment has its reviewers (a setting of the owner's) it passes at once.
+  approval:
+    name: approval
+    if: github.event_name == 'pull_request'
+    runs-on: [self-hosted, Linux, X64]
+    environment: pr-approval
+    timeout-minutes: 5
+    steps:
+      - name: Approved by a reviewer of the environment
+        run: echo "A reviewer approved this pull request."
+
   gates:
     name: gates
+    needs: approval
+    if: ${{ !cancelled() && (needs.approval.result == 'success' || needs.approval.result == 'skipped') }}
     runs-on: [self-hosted, Linux, X64]
     # ⚠️ 120: an exceeded `timeout-minutes` reports as `cancelled`, never as `failure`, which
     # reads like somebody pressed a button rather than like a budget running out. Mutation is the
@@ -155,7 +176,7 @@ jobs:
       # --immutable is the point: an install that may rewrite yarn.lock proves
       # nothing about the lockfile under review. A Yarn 4 lockfile carries no
       # registry URL, so nothing needs rewriting out of it and this resolves from
-      # npmjs.org with the runner's own read-only token for the private scope.
+      # npmjs.org, with no token: every qPanel package is public (ADR-045, ADR-048).
       - name: Install dependencies
         if: steps.scaffold.outputs.present == 'true'
         run: yarn install --immutable

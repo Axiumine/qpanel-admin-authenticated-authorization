@@ -1,4 +1,5 @@
-import net from 'node:net'
+import { IncomingMessage, ServerResponse } from 'node:http'
+import net, { Socket } from 'node:net'
 
 import { ADMIN_ID } from '@axiumine/qpanel-common/db/schema'
 import { RefreshRaceRetryError, RefreshRefusedError } from '@axiumine/qpanel-common/session/errors'
@@ -11,8 +12,9 @@ const lifecycle = vi.hoisted(() => ({ resolveRefreshSession: vi.fn(), rotateSess
 
 vi.mock('@axiumine/qpanel-common/session/lifecycle', () => lifecycle)
 
-import { BODY_LIMIT, createServer, listen, type ServerDeps } from '../../src/server.mts'
+import { BODY_LIMIT, createServer, listen, MAX_RECURSIVE_SELECTIONS, type ServerDeps } from '../../src/server.mts'
 import { createFakeDatabase } from '../support/fakeDatabase.mts'
+import { TEST_SIGNER } from '../support/sessionKeys.mts'
 
 const KEY = 'unit-test-only-signing-material-not-a-secret'
 const TOKEN = '27119032-9043-4a9f-bd4c-9d06fd576290'
@@ -36,18 +38,18 @@ async function serve(overrides: Partial<ServerDeps> = {}): Promise<{ server: Run
   })
   const deps: ServerDeps = {
     redis: {} as never,
-    keys: createKeyspace('qpanel_dev:test:server:'),
+    keys: createKeyspace('qpanel_dev:test:server:', TEST_SIGNER),
     keygrip,
     readClaims: () => Promise.resolve({ email: 'admin@example.test' }),
     db,
     report: vi.fn(),
     checkDependencies: () => Promise.resolve(),
-    nodeEnv: 'development',
+    introspection: true,
     trustProxy: false,
     ...overrides
   }
   const created = await createServer(deps)
-  const port = await listen(created.httpServer, 0)
+  const port = await listen(created.httpServer, 0, '127.0.0.1')
   const server = { ...created, url: `http://127.0.0.1:${String(port)}` }
 
   running.push(server)
@@ -191,6 +193,28 @@ describe('the endpoint', () => {
     expect(response.status).toBe(400)
   })
 
+  // V8 quotes the body in its message (`Unexpected token 'h', "{"a": hunter2}" is not valid JSON`): a body with a password in it would
+  // come back in the response.
+  it.each([
+    ['a value that is no JSON', '{"a": hunter2}'],
+    ['an array with a bare word', '[hunter2]'],
+    ['a literal cut short', '{"a":tru}'],
+    ['text after the object', '{"query":"{ ping }"} hunter2'],
+    ['a bad escape', '{"a": "hunter2\\x"}'],
+    ['a key without quotes', '{hunter2: 1}'],
+    ['an unfinished array', '[1, hunter2'],
+    ['a bare string', '"hunter2"']
+  ])('answers a body that is %s with a fixed message that quotes none of it', async (_label, body) => {
+    const { server, deps } = await serve()
+    const response = await post(server, body)
+    const text = await response.text()
+
+    expect(response.status).toBe(400)
+    expect(JSON.parse(text)).toEqual({ message: 'Bad Request', description: 'The request body is not valid JSON.' })
+    expect(text).not.toContain('hunter2')
+    expect(deps.report).not.toHaveBeenCalled()
+  })
+
   it('never puts a stack trace in an error response', async () => {
     const { server } = await serve()
     const response = await post(server, JSON.stringify({ query: '{ ping ' }))
@@ -202,23 +226,78 @@ describe('the endpoint', () => {
   })
 })
 
+// An alias runs the mutation again, and each run is a Redis round trip and a database read.
+describe('one root field per operation', () => {
+  const post1 = async (query: string) => {
+    const { server, deps } = await serve()
+
+    return { response: await post(server, JSON.stringify({ query })), deps }
+  }
+
+  it.each([
+    ['two aliases of the mutation', 'mutation { a: refresh { status } b: refresh { status } }'],
+    ['the mutation and a field in a fragment', 'mutation { refresh { status } ... { __typename } }'],
+    ['two fields of the query', '{ ping other: ping }'],
+    ['four hundred aliases', `mutation { ${Array.from({ length: 400 }, (_, i) => `a${i}: refresh { status }`).join(' ')} }`]
+  ])('refuses %s, and runs none of it', async (_label, query) => {
+    const { response, deps } = await post1(query)
+
+    expect(response.status).toBe(400)
+    expect(lifecycle.resolveRefreshSession).not.toHaveBeenCalled()
+    expect(deps.report).not.toHaveBeenCalled()
+  })
+
+  it('answers a document that makes more selections than the limit allows, without running it', async () => {
+    const { response } = await post1(`{ ping ${'... { __typename } '.repeat(MAX_RECURSIVE_SELECTIONS)}}`)
+
+    expect(MAX_RECURSIVE_SELECTIONS).toBe(100)
+    expect(response.status).toBe(400)
+  })
+
+  it('answers the one operation it has, whichever way it is written', async () => {
+    const { response } = await post1('query Q { ...Go } fragment Go on QueriesApi { ping }')
+
+    expect(response.status).toBe(200)
+  })
+})
+
+describe('the client address', () => {
+  // `X-Forwarded-For` is what the client wrote, with the address nginx saw appended at the end: only the last entry is nginx's.
+  it('is the last X-Forwarded-For entry only, the one nginx appended, when the proxy is trusted', async () => {
+    const { server } = await serve({ trustProxy: true })
+    const request = Object.assign(new IncomingMessage(new Socket()), {
+      headers: { 'x-forwarded-for': '203.0.113.9, 198.51.100.7' }
+    })
+    const context = server.app.createContext(request, new ServerResponse(request))
+
+    expect(server.app.maxIpsCount).toBe(1)
+    expect(context.ips).toEqual(['198.51.100.7'])
+    expect(context.ip).toBe('198.51.100.7')
+  })
+
+  it('is the socket address when the proxy is not trusted, whatever the header says', async () => {
+    const { server } = await serve({ trustProxy: false })
+    const socket = new Socket()
+
+    Object.defineProperty(socket, 'remoteAddress', { value: '192.0.2.44' })
+
+    const request = Object.assign(new IncomingMessage(socket), { headers: { 'x-forwarded-for': '203.0.113.9' } })
+
+    expect(server.app.createContext(request, new ServerResponse(request)).ip).toBe('192.0.2.44')
+  })
+})
+
 describe('introspection', () => {
   const introspect = JSON.stringify({ query: '{ __schema { queryType { name } } }' })
 
-  it('is on outside production', async () => {
-    const { server } = await serve({ nodeEnv: 'development' })
+  it('is on when the environment turns it on', async () => {
+    const { server } = await serve({ introspection: true })
 
     expect(await (await post(server, introspect)).json()).toEqual({ data: { __schema: { queryType: { name: 'QueriesApi' } } } })
   })
 
-  it('is on when NODE_ENV is not set, as Apollo has it', async () => {
-    const { server } = await serve({ nodeEnv: undefined })
-
-    expect((await post(server, introspect)).status).toBe(200)
-  })
-
-  it('is off in production', async () => {
-    const { server } = await serve({ nodeEnv: 'production' })
+  it('is off when the environment does not turn it on', async () => {
+    const { server } = await serve({ introspection: false })
     const response = await post(server, introspect)
 
     expect(response.status).toBe(400)
@@ -305,7 +384,7 @@ describe('refresh over HTTP', () => {
   })
 
   it('audits a replay with the address of the socket when the proxy is not trusted, and ignores X-Forwarded-For', async () => {
-    lifecycle.resolveRefreshSession.mockRejectedValue(new RefreshRefusedError('replayed', FAMILY, ADMIN_ID))
+    lifecycle.resolveRefreshSession.mockRejectedValue(new RefreshRefusedError('replayed', FAMILY, ADMIN_ID, true))
 
     const { server, rows } = await serve({ trustProxy: false })
 
@@ -322,13 +401,33 @@ describe('refresh over HTTP', () => {
   })
 
   it('audits a replay with the forwarded address when the proxy is trusted', async () => {
-    lifecycle.resolveRefreshSession.mockRejectedValue(new RefreshRefusedError('replayed', FAMILY, ADMIN_ID))
+    lifecycle.resolveRefreshSession.mockRejectedValue(new RefreshRefusedError('replayed', FAMILY, ADMIN_ID, true))
 
     const { server, rows } = await serve({ trustProxy: true })
 
     await post(server, REFRESH, { cookie, 'x-forwarded-for': '198.51.100.9' })
 
     expect((rows[0] as { parameters: unknown[] }).parameters).toContain('198.51.100.9')
+  })
+
+  // S-12: only the replay that found a session left to remove is a row; the others answer the same and write nothing.
+  it('answers a replay that revoked nothing exactly as one that did, and audits only the one that did', async () => {
+    const replay = async (revoked: boolean) => {
+      lifecycle.resolveRefreshSession.mockRejectedValue(new RefreshRefusedError('replayed', FAMILY, ADMIN_ID, revoked))
+
+      const { server, rows } = await serve()
+      const response = await post(server, REFRESH, { cookie })
+
+      return { status: response.status, text: await response.text(), rows }
+    }
+    const first = await replay(true)
+    const again = await replay(false)
+
+    expect(first.status).toBe(498)
+    expect(again.status).toBe(498)
+    expect(again.text).toBe(first.text)
+    expect(first.rows).toHaveLength(1)
+    expect(again.rows).toEqual([])
   })
 })
 
@@ -381,7 +480,7 @@ describe('listen', () => {
     const created = await createServer(deps)
 
     try {
-      expect(await listen(created.httpServer, free)).toBe(free)
+      expect(await listen(created.httpServer, free, '127.0.0.1')).toBe(free)
       expect(created.httpServer.listenerCount('error')).toBe(0)
     } finally {
       await created.apolloServer.stop()
@@ -404,7 +503,7 @@ describe('listen', () => {
     const created = await createServer(deps)
 
     try {
-      await expect(listen(created.httpServer, port)).rejects.toMatchObject({ code: 'EADDRINUSE' })
+      await expect(listen(created.httpServer, port, '127.0.0.1')).rejects.toMatchObject({ code: 'EADDRINUSE' })
     } finally {
       await created.apolloServer.stop()
       await new Promise((resolve) => taken.close(resolve))

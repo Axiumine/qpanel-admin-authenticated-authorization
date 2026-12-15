@@ -1,7 +1,7 @@
 import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { createCheckDependencies, healthResponse } from '../../src/health.mts'
+import { cachedCheck, createCheckDependencies, HEALTH_CACHE_MS, healthResponse } from '../../src/health.mts'
 import { createFakeDatabase } from '../support/fakeDatabase.mts'
 
 const keys = createKeyspace('qpanel_dev:test:health:')
@@ -54,6 +54,64 @@ describe('createCheckDependencies', () => {
     const redis = { exists: () => Promise.resolve(1) }
 
     await expect(createCheckDependencies(redis, keys, db)()).rejects.toThrow('connection refused')
+  })
+})
+
+describe('cachedCheck', () => {
+  it('runs the probe once for the calls of one window, and again when the window is over', async () => {
+    let now = 1000
+    const check = vi.fn(() => Promise.resolve())
+    const cached = cachedCheck(check, 3000, () => now)
+
+    await cached()
+    now = 3999
+    await cached()
+    await cached()
+    expect(check).toHaveBeenCalledTimes(1)
+
+    now = 4000
+    await cached()
+    expect(check).toHaveBeenCalledTimes(2)
+  })
+
+  it('shares one probe that is still running among everyone who asks while it runs', async () => {
+    let finish: () => void = () => undefined
+    const check = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)))
+    const cached = cachedCheck(check, 3000, () => 0)
+    const answers = [cached(), cached(), cached()]
+
+    finish()
+    await Promise.all(answers)
+
+    expect(check).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a failure for the window as well, so a failing store is not asked a hundred times', async () => {
+    const check = vi.fn(() => Promise.reject(new Error('cluster down')))
+    const cached = cachedCheck(check, 3000, () => 0)
+
+    await expect(cached()).rejects.toThrow('cluster down')
+    await expect(cached()).rejects.toThrow('cluster down')
+
+    expect(check).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads the real clock when it is given none, and asks again once the window has gone', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(10_000)
+
+    const check = vi.fn(() => Promise.resolve())
+    const cached = cachedCheck(check, 3000)
+
+    await cached()
+    vi.setSystemTime(12_999)
+    await cached()
+    expect(check).toHaveBeenCalledTimes(1)
+
+    vi.setSystemTime(13_000)
+    await cached()
+    expect(check).toHaveBeenCalledTimes(2)
+    expect(HEALTH_CACHE_MS).toBe(3000)
   })
 })
 

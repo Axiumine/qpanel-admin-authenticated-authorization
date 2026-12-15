@@ -5,6 +5,7 @@ import { ApolloServer } from '@apollo/server'
 import { KeygripError, SessionInputError } from '@axiumine/qpanel-common/session/errors'
 import { readKek, seedKeygrip } from '@axiumine/qpanel-common/session/keygrip'
 import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
+import { type SessionSigner, sessionVerifyKeyOf } from '@axiumine/qpanel-common/session/sessionSignature'
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest'
 
 /** What the module under test sees of Redis and of the database factory: both are stand-ins, and every call is recorded. */
@@ -39,14 +40,22 @@ vi.mock('@axiumine/qpanel-common/db/createDatabase', async (importOriginal) => (
   ...(await importOriginal<typeof import('@axiumine/qpanel-common/db/createDatabase')>()),
   createDatabase: world.createDatabase
 }))
+// The real `createKeyspace`, watched: what `start` hands it as the signer is what every session this service writes is signed with.
+vi.mock('@axiumine/qpanel-common/session/keyspace', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@axiumine/qpanel-common/session/keyspace')>()
+
+  return { ...actual, createKeyspace: vi.fn(actual.createKeyspace) }
+})
 
 import { ConfigError, SERVICE_NAME } from '../../src/config.mts'
 import type { Report } from '../../src/report.mts'
 import { DB_POOL_SIZE, start } from '../../src/start.mts'
 import { createFakeDatabase } from '../support/fakeDatabase.mts'
+import { OTHER_SIGNER, OTHER_SIGNING_KEY, TEST_SIGNER, TEST_SIGNING_KEY, TEST_VERIFY_KEY } from '../support/sessionKeys.mts'
 
 const PREFIX = 'qpanel_dev:test:start-unit:'
 const kekText = randomBytes(32).toString('base64')
+// The Keygrip commands touch no session, so their keyspace holds no session key.
 const keys = createKeyspace(PREFIX)
 
 const validEnv = (): NodeJS.ProcessEnv => ({
@@ -62,6 +71,7 @@ const validEnv = (): NodeJS.ProcessEnv => ({
   REDIS_USERNAME: 'qpanel_dev',
   REDIS_PASSWORD: 'made-up',
   REDIS_KEY: PREFIX,
+  SESSION_SIGNING_KEY: TEST_SIGNING_KEY,
   DATABASE_URL: 'postgres://made:up@localhost:1/none',
   NODE_ENV: 'test'
 })
@@ -158,6 +168,35 @@ describe('start', () => {
     expect(response.status).toBe(401)
   })
 
+  // S-01, ADR-053: every session this service writes carries a signature made with SESSION_SIGNING_KEY, and with no other key.
+  it('hands createKeyspace a signer made from SESSION_SIGNING_KEY', async () => {
+    const watched = vi.mocked(createKeyspace)
+
+    watched.mockClear()
+    await boot()
+
+    expect(watched).toHaveBeenCalledTimes(1)
+
+    const [prefix, sessions] = watched.mock.calls[0] as unknown as [string, SessionSigner]
+    const key = `${PREFIX}${'a'.repeat(64)}`
+    const stored = sessions.seal(key, { adminId: '1' })
+
+    expect(prefix).toBe(PREFIX)
+    expect(stored).toHaveProperty('sig')
+    expect(TEST_SIGNER.open(key, stored)).toEqual({ adminId: '1' })
+    expect(OTHER_SIGNER.open(key, stored)).toEqual({})
+  })
+
+  it.each([
+    ['the public key of the signing key', TEST_VERIFY_KEY],
+    ['empty', '']
+  ])('boots when SESSION_VERIFY_KEY is %s', async (_label, value) => {
+    const service = await boot({ ...validEnv(), SESSION_VERIFY_KEY: value })
+
+    expect(service.port).toBeGreaterThan(0)
+    expect((await fetch(`http://127.0.0.1:${String(service.port)}/health`)).status).toBe(200)
+  })
+
   it('stops the HTTP server, then PostgreSQL, then Redis, and stops answering', async () => {
     const service = await boot()
     const original = ApolloServer.prototype.stop
@@ -196,6 +235,56 @@ describe('start, refused before any I/O', () => {
     delete env['DATABASE_URL']
 
     await expect(start(env, report)).rejects.toThrow(new ConfigError('Missing required environment variables: DATABASE_URL'))
+    untouched()
+  })
+
+  it.each([
+    ['missing', undefined],
+    ['empty', '']
+  ])('refuses a SESSION_SIGNING_KEY that is %s, naming it', async (_label, value) => {
+    const env = validEnv()
+
+    if (value === undefined) delete env['SESSION_SIGNING_KEY']
+    else env['SESSION_SIGNING_KEY'] = value
+
+    await expect(start(env, report)).rejects.toThrow(
+      new ConfigError('Missing required environment variables: SESSION_SIGNING_KEY')
+    )
+    untouched()
+  })
+
+  it.each([
+    ['too short', Buffer.alloc(16, 7).toString('base64')],
+    ['too long', Buffer.alloc(33, 7).toString('base64')],
+    ['not base64', 'this is not base64, and it is as long as a key would be'],
+    ['written with a trailing newline', `${TEST_SIGNING_KEY}\n`]
+  ])('refuses a SESSION_SIGNING_KEY that is %s, naming it and quoting none of it', async (_label, value) => {
+    const error: unknown = await start({ ...validEnv(), SESSION_SIGNING_KEY: value }, report).catch((caught: unknown) => caught)
+    const message = (error as Error).message
+
+    expect(error).toBeInstanceOf(SessionInputError)
+    expect(message).toContain('SESSION_SIGNING_KEY')
+    expect(message).not.toContain(value)
+    expect(message).not.toContain(TEST_SIGNING_KEY)
+    untouched()
+  })
+
+  // The readers (resource, logout) are given the public key: a writer that is told another one stops, instead of signing sessions
+  // that no reader would accept.
+  it.each([
+    ['the public key of another signing key', sessionVerifyKeyOf(OTHER_SIGNING_KEY)],
+    ['the signing key itself, by mistake', TEST_SIGNING_KEY],
+    ['not a key at all', 'garbage-verify-key-text']
+  ])('refuses a SESSION_VERIFY_KEY that is %s, naming both variables and quoting no key', async (_label, value) => {
+    const error: unknown = await start({ ...validEnv(), SESSION_VERIFY_KEY: value }, report).catch((caught: unknown) => caught)
+    const message = (error as Error).message
+
+    expect(error).toBeInstanceOf(Error)
+    expect(message).toContain('SESSION_VERIFY_KEY')
+    expect(message).toContain('SESSION_SIGNING_KEY')
+    expect(message).not.toContain(value)
+    expect(message).not.toContain(TEST_SIGNING_KEY)
+    expect(message).not.toContain(TEST_VERIFY_KEY)
     untouched()
   })
 

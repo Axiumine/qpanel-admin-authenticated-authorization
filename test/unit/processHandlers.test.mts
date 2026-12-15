@@ -55,13 +55,13 @@ function recorders() {
 
 describe('listeningMessage', () => {
   it('says which port and endpoint are served, for which environment', () => {
-    expect(listeningMessage(4142, 'development')).toBe(
-      'Serving http://*:4142/admin-authenticated-authorization for development.'
+    expect(listeningMessage('127.0.0.1', 4142, 'development')).toBe(
+      'Serving http://127.0.0.1:4142/admin-authenticated-authorization for development.'
     )
   })
 
   it('says unknown when NODE_ENV is not set', () => {
-    expect(listeningMessage(1, undefined)).toBe('Serving http://*:1/admin-authenticated-authorization for unknown.')
+    expect(listeningMessage('::1', 1, undefined)).toBe('Serving http://::1:1/admin-authenticated-authorization for unknown.')
   })
 })
 

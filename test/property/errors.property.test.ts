@@ -31,7 +31,8 @@ describe('a refused refresh token', () => {
   const refusal = fc.record({
     reason: fc.constantFrom<RefreshRefusal>('missing', 'replayed', 'capReached', 'malformed'),
     familyId: fc.option(fc.oneof(fc.uuid(), text), { nil: undefined }),
-    adminId: fc.option(text, { nil: undefined })
+    adminId: fc.option(text, { nil: undefined }),
+    revoked: fc.boolean()
   })
 
   // A replayer must not learn that the replay was noticed, nor why a token no longer works.
@@ -40,16 +41,22 @@ describe('a refused refresh token', () => {
     expect(expected).toContain('498')
 
     await fc.assert(
-      fc.asyncProperty(refusal, text, text, fc.boolean(), async ({ reason, familyId, adminId }, ip, userAgent, fails) => {
-        const { deps } = setup(() => {
-          if (fails) throw new Error('insert refused')
-          return []
-        })
+      fc.asyncProperty(
+        refusal,
+        text,
+        text,
+        fc.boolean(),
+        async ({ reason, familyId, adminId, revoked }, ip, userAgent, fails) => {
+          const { deps } = setup(() => {
+            if (fails) throw new Error('insert refused')
+            return []
+          })
 
-        const answer = await answerTo(new RefreshRefusedError(reason, familyId, adminId), deps, { ip, userAgent })
+          const answer = await answerTo(new RefreshRefusedError(reason, familyId, adminId, revoked), deps, { ip, userAgent })
 
-        expect(answer).toBe(expected)
-      })
+          expect(answer).toBe(expected)
+        }
+      )
     )
   })
 })

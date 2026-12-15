@@ -29,6 +29,12 @@ updates:
       time: '03:00'
       timezone: 'Etc/UTC'
     open-pull-requests-limit: 5
+    # A release is not taken the day it appears (S-10): most poisoned packages are pulled within days. Security updates are not delayed.
+    cooldown:
+      default-days: 7
+      semver-major-days: 21
+      semver-minor-days: 10
+      semver-patch-days: 7
     commit-message:
       prefix: 'chore'
       include: 'scope'
@@ -61,6 +67,9 @@ updates:
       time: '03:30'
       timezone: 'Etc/UTC'
     open-pull-requests-limit: 5
+    # An action's new release waits a week before a pull request is opened (S-10); the SHA is checked by hand anyway.
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: 'ci'
       include: 'scope'

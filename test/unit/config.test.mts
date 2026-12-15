@@ -1,8 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { type Config, ConfigError, ENDPOINT, readConfig, REQUIRED_ENV_VARS, SERVICE_NAME } from '../../src/config.mts'
+import {
+  type Config,
+  ConfigError,
+  DEFAULT_HOST,
+  ENDPOINT,
+  readConfig,
+  REQUIRED_ENV_VARS,
+  SERVICE_NAME
+} from '../../src/config.mts'
 
 // Made-up values: this suite never reads the real environment (readConfig takes the environment as an argument).
+// base64 of 32 bytes, the shape of a signing key: the configuration only carries it, `start` is what decodes it.
+const SIGNING_KEY = Buffer.alloc(32, 5).toString('base64')
+
 const valid = (): NodeJS.ProcessEnv => ({
   PORT: '4142',
   KEYGRIP_KEK: 'test-kek-the-config-never-decodes',
@@ -16,6 +27,7 @@ const valid = (): NodeJS.ProcessEnv => ({
   REDIS_USERNAME: 'qpanel_dev',
   REDIS_PASSWORD: 'a-password',
   REDIS_KEY: 'qpanel_dev:',
+  SESSION_SIGNING_KEY: SIGNING_KEY,
   DATABASE_URL: 'postgres://u:p@host:5432/db',
   NODE_ENV: 'development'
 })
@@ -45,9 +57,11 @@ describe('constants', () => {
         'REDIS_IS_CLUSTER',
         'REDIS_KEY',
         'REDIS_PASSWORD',
-        'REDIS_USERNAME'
+        'REDIS_USERNAME',
+        'SESSION_SIGNING_KEY'
       ].sort()
     )
+    expect(REQUIRED_ENV_VARS).not.toContain('SESSION_VERIFY_KEY')
   })
 })
 
@@ -55,10 +69,14 @@ describe('readConfig', () => {
   it('reads a complete environment into the configuration', () => {
     const expected: Config = {
       port: 4142,
+      host: '127.0.0.1',
       keygripKek: 'test-kek-the-config-never-decodes',
+      sessionSigningKey: SIGNING_KEY,
+      sessionVerifyKey: undefined,
       redisKey: 'qpanel_dev:',
       databaseUrl: 'postgres://u:p@host:5432/db',
       nodeEnv: 'development',
+      introspection: true,
       trustProxy: false
     }
 
@@ -77,6 +95,49 @@ describe('readConfig', () => {
     delete env['NODE_ENV']
 
     expect(readConfig(env).nodeEnv).toBeUndefined()
+  })
+
+  // Introspection lists every operation and type: on for development and the tests, off for every other value and for none.
+  it.each([
+    ['development', true],
+    ['test', true],
+    ['production', false],
+    ['staging', false],
+    ['Production', false],
+    ['TEST', false],
+    ['', false],
+    [undefined, false]
+  ])('has introspection for NODE_ENV=%j: %s', (value, expected) => {
+    expect(readConfig({ ...valid(), NODE_ENV: value }).introspection).toBe(expected)
+  })
+
+  it('listens on the loopback address unless HOST says otherwise', () => {
+    expect(DEFAULT_HOST).toBe('127.0.0.1')
+    expect(readConfig(valid()).host).toBe('127.0.0.1')
+    expect(readConfig({ ...valid(), HOST: '' }).host).toBe('127.0.0.1')
+    expect(readConfig({ ...valid(), HOST: '192.0.2.10' }).host).toBe('192.0.2.10')
+    expect(readConfig({ ...valid(), HOST: '::1' }).host).toBe('::1')
+  })
+
+  // S-01, ADR-053: a service that writes sessions does not start without the key that signs them.
+  it.each([
+    ['missing', undefined],
+    ['empty', '']
+  ])('refuses a SESSION_SIGNING_KEY that is %s, naming the variable and nothing else', (_label, value) => {
+    const env = valid()
+
+    if (value === undefined) delete env['SESSION_SIGNING_KEY']
+    else env['SESSION_SIGNING_KEY'] = value
+
+    expect(() => readConfig(env)).toThrow(new ConfigError('Missing required environment variables: SESSION_SIGNING_KEY'))
+  })
+
+  it('reads SESSION_VERIFY_KEY when it is set, and leaves it undefined when it is absent or empty', () => {
+    expect(readConfig({ ...valid(), SESSION_VERIFY_KEY: 'the-public-key-as-the-environment-holds-it' }).sessionVerifyKey).toBe(
+      'the-public-key-as-the-environment-holds-it'
+    )
+    expect(readConfig(valid()).sessionVerifyKey).toBeUndefined()
+    expect(readConfig({ ...valid(), SESSION_VERIFY_KEY: '' }).sessionVerifyKey).toBeUndefined()
   })
 
   it('trusts the proxy only for the exact value 1', () => {

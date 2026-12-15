@@ -7,12 +7,13 @@ import { createReadClaims } from '../../src/auth/adminClaims.mts'
 import { ENDPOINT } from '../../src/config.mts'
 import { start } from '../../src/start.mts'
 import { testDatabaseUrl } from '../support/postgres.mts'
+import { OTHER_SIGNING_KEY, TEST_SIGNING_KEY, TEST_VERIFY_KEY } from '../support/sessionKeys.mts'
 import { openWorld, type World } from '../support/world.mts'
 
 /**
  * `start()` over the real thing: the Redis client of `@axiumine/koa-utils` (a singleton built from the environment of this
  * process), the real Keygrip record of a namespace the run seeded, and the real test database. The environment handed to `start` is
- * this run's: its own `REDIS_KEY`, a KEK minted for it, and the test database as the app role.
+ * this run's: its own `REDIS_KEY`, a KEK minted for it, the key its sessions are signed with, and the test database as the app role.
  */
 let world: World
 const services: { stop(): Promise<void> }[] = []
@@ -23,6 +24,7 @@ const envFor = (overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => ({
   NODE_ENV: 'test',
   REDIS_KEY: world.run.prefix,
   KEYGRIP_KEK: world.kekText,
+  SESSION_SIGNING_KEY: TEST_SIGNING_KEY,
   DATABASE_URL: testDatabaseUrl(),
   ...overrides
 })
@@ -128,6 +130,22 @@ describe('start, against the real datastores', () => {
       name: 'KeygripError',
       code: 'KEYGRIP_KEK_MISMATCH'
     })
+  })
+
+  it('boots when SESSION_VERIFY_KEY is the public key of the signing key, and refuses to when it is another', async () => {
+    const service = await boot({ SESSION_VERIFY_KEY: TEST_VERIFY_KEY })
+
+    expect((await fetch(`${service.url}/health`)).status).toBe(200)
+
+    const error: unknown = await start(
+      envFor({ SESSION_SIGNING_KEY: OTHER_SIGNING_KEY, SESSION_VERIFY_KEY: TEST_VERIFY_KEY }),
+      world.report
+    ).catch((caught: unknown) => caught)
+
+    expect(error).toBeInstanceOf(Error)
+    expect((error as Error).message).toContain('SESSION_VERIFY_KEY')
+    expect((error as Error).message).not.toContain(TEST_VERIFY_KEY)
+    expect((error as Error).message).not.toContain(OTHER_SIGNING_KEY)
   })
 
   it('refuses to boot when PostgreSQL cannot be reached, without quoting the URL', async () => {

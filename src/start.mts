@@ -3,12 +3,13 @@ import { createDatabase } from '@axiumine/qpanel-common/db/createDatabase'
 import { KEYGRIP_ALGORITHM, readKek, readKeygrip } from '@axiumine/qpanel-common/session/keygrip'
 import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
 import type { SessionStore } from '@axiumine/qpanel-common/session/sessionData'
+import { createSessionSigner, sessionVerifyKeyOf } from '@axiumine/qpanel-common/session/sessionSignature'
 import Keygrip from 'keygrip'
 import { sql } from 'kysely'
 
 import { createReadClaims } from './auth/adminClaims.mts'
 import { readConfig, SERVICE_NAME } from './config.mts'
-import { createCheckDependencies, type ExistsStore } from './health.mts'
+import { cachedCheck, createCheckDependencies, type ExistsStore, HEALTH_CACHE_MS } from './health.mts'
 import { type Report, reportError } from './report.mts'
 import { createServer, listen } from './server.mts'
 
@@ -16,6 +17,8 @@ import { createServer, listen } from './server.mts'
 export const DB_POOL_SIZE = 3
 
 export interface RunningService {
+  /** The address it is bound to: `HOST`, or loopback. */
+  host: string
   /** The port actually bound. */
   port: number
   /** Drains Apollo and the HTTP server, then closes PostgreSQL and Redis. Resolves when nothing is left open. */
@@ -23,9 +26,9 @@ export interface RunningService {
 }
 
 /** Binds the port. When that fails (it is taken, say) the HTTP server exists and is stopped before the error goes on. */
-async function listenOrStop(server: Awaited<ReturnType<typeof createServer>>, port: number): Promise<number> {
+async function listenOrStop(server: Awaited<ReturnType<typeof createServer>>, port: number, host: string): Promise<number> {
   try {
-    return await listen(server.httpServer, port)
+    return await listen(server.httpServer, port, host)
   } catch (error) {
     await Promise.allSettled([server.apolloServer.stop()])
 
@@ -47,7 +50,14 @@ async function listenOrStop(server: Awaited<ReturnType<typeof createServer>>, po
  */
 export async function start(env: NodeJS.ProcessEnv = process.env, report: Report = reportError): Promise<RunningService> {
   const config = readConfig(env)
-  const keys = createKeyspace(config.redisKey)
+  // S-01, ADR-053: the readers (resource, logout) are given the public key of this signing key. A writer that finds one set and wrong stops here,
+  // loudly, instead of signing sessions that no reader would accept.
+  if (config.sessionVerifyKey !== undefined && config.sessionVerifyKey !== sessionVerifyKeyOf(config.sessionSigningKey)) {
+    throw new Error(
+      'SESSION_VERIFY_KEY is not the public key of SESSION_SIGNING_KEY: carry the new one to the resource and logout services.'
+    )
+  }
+  const keys = createKeyspace(config.redisKey, createSessionSigner(config.sessionSigningKey))
   const kek = readKek(config.keygripKek)
   // koa-utils' client is a cluster client over `REDIS_DB1..3_*`; one command, one key, whatever the helper is.
   const redis = redisClient as unknown as SessionStore & ExistsStore & Parameters<typeof readKeygrip>[0]
@@ -77,14 +87,15 @@ export async function start(env: NodeJS.ProcessEnv = process.env, report: Report
       readClaims: createReadClaims(db),
       db,
       report,
-      checkDependencies: createCheckDependencies(redis, keys, db),
-      nodeEnv: config.nodeEnv,
+      checkDependencies: cachedCheck(createCheckDependencies(redis, keys, db), HEALTH_CACHE_MS),
+      introspection: config.introspection,
       trustProxy: config.trustProxy
     })
 
-    const port = await listenOrStop(server, config.port)
+    const port = await listenOrStop(server, config.port, config.host)
 
     return {
+      host: config.host,
       port,
       stop: async () => {
         await server.apolloServer.stop()

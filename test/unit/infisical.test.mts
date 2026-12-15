@@ -28,6 +28,8 @@ const FOLDER = {
   REDIS_USERNAME: 'qpanel_dev',
   REDIS_PASSWORD: 'placeholder',
   REDIS_KEY: 'qpanel_dev:',
+  SESSION_SIGNING_KEY: 'placeholder',
+  SESSION_VERIFY_KEY: 'placeholder public key',
   DATABASE_URL: 'postgres://db.invalid:5432/qpanel_dev',
   DATABASE_MIGRATOR_URL: 'never given',
   QPANEL_MASTER_KEY_PATH: 'never given',
@@ -67,7 +69,9 @@ describe('what the service takes from Infisical', () => {
       'REDIS_USERNAME',
       'REDIS_PASSWORD',
       'REDIS_KEY',
+      'SESSION_SIGNING_KEY',
       'DATABASE_URL',
+      'SESSION_VERIFY_KEY',
       'REDIS_TLS',
       'TRUST_PROXY',
       'DSN'
@@ -89,8 +93,8 @@ describe('loadFromInfisical', () => {
     expect(print.mock.calls).toEqual([
       [
         'Infisical: loaded PORT, KEYGRIP_KEK, REDIS_IS_CLUSTER, REDIS_DB1_HOST, REDIS_DB1_PORT, REDIS_DB2_HOST, ' +
-          'REDIS_DB2_PORT, REDIS_DB3_HOST, REDIS_DB3_PORT, REDIS_USERNAME, REDIS_PASSWORD, REDIS_KEY, DATABASE_URL; ' +
-          'already set, left as they are: none'
+          'REDIS_DB2_PORT, REDIS_DB3_HOST, REDIS_DB3_PORT, REDIS_USERNAME, REDIS_PASSWORD, REDIS_KEY, SESSION_SIGNING_KEY, ' +
+          'DATABASE_URL, SESSION_VERIFY_KEY; already set, left as they are: none'
       ]
     ])
   })

@@ -178,8 +178,9 @@ SECRET_PATH+='|(^|/)secrets/'
 # so the loop below reads the whole staged file for one of these keys, at any indent, quoted or not.
 YARNRC_CREDENTIAL='^[[:space:]]*["'"'"']?(npmAuthToken|npmAuthIdent|npmPassword|_auth|_authToken|_password|npmRegistryServer|unsafeHttpWhitelist)["'"'"']?[[:space:]]*:'
 
-# Vendored secret-scanner rulesets legitimately contain example secret patterns.
-SKIP_PATH='(^|/)(semgrep/vendor|gitleaks|trufflehog)/'
+# The three files of the vendored semgrep ruleset legitimately contain example secret patterns. Named one by one and anchored at the
+# root of the repo (S-37): a folder that is skipped whole lets any file put into it, `gitleaks/x` included, carry a token past this hook.
+SKIP_PATH='^semgrep/vendor/(refresh\.sh|secrets\.yml|typescript\.yml)$'
 
 # High-entropy formats only. A placeholder (npm_xxxx, all-x, <password>, ${VAR}, empty) must
 # never match, or the guard gets disabled by the first false positive.

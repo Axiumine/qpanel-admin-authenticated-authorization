@@ -73,7 +73,7 @@ All four reasons of a refused token answer the same 498, byte for byte, so a rep
 
 ### The audit event
 
-A replay writes one row, as the app role (`INSERT` only: the table is append-only for it):
+A replay that **revoked a family** writes one row, as the app role (`INSERT` only: the table is append-only for it). A consumed token can be replayed any number of times and only the first replay finds a session left to remove (`RefreshRefusedError.revoked`), so the others answer the same 498 and write nothing (S-12):
 
 | Column | Value |
 |---|---|
@@ -96,12 +96,15 @@ service itself when it is started by hand: values already exported win). Print k
 | Variable | Where | Meaning |
 |---|---|---|
 | `PORT` | `.env` | `4142`; `0` asks the system for a free port |
-| `NODE_ENV` | `.env` | `production` turns introspection off |
-| `TRUST_PROXY` | `.env` | optional, `1` reads the client address from `X-Forwarded-For`: only behind nginx |
+| `HOST` | `.env` | optional, the address to listen on: `127.0.0.1` by default, because nginx on the same host reaches it |
+| `NODE_ENV` | `.env` | introspection is on only for `development` and `test`; any other value, or none, turns it off |
+| `TRUST_PROXY` | `.env` | optional, `1` reads the client address from the **last** `X-Forwarded-For` entry (the one nginx appends): only behind nginx |
 | `DSN` | `.env` | optional Sentry DSN of this service; empty leaves error reporting off (see "Error reporting") |
 | `REDIS_IS_CLUSTER`, `REDIS_DB1..3_HOST` / `_PORT`, `REDIS_USERNAME`, `REDIS_PASSWORD` | `.env.shared` | the Redis cluster; `REDIS_IS_CLUSTER` must be `1` |
 | `REDIS_KEY` | `.env.shared` | `qpanel_<env>:`, the namespace; validated by `createKeyspace` |
 | `KEYGRIP_KEK` | `.env.shared` | base64 of 32 bytes; unwraps the cookie-signing keys |
+| `SESSION_SIGNING_KEY` | `.env.shared` | base64 of 32 random bytes; signs the sessions this service rotates (ADR-053). A secret held by this service and the public one only |
+| `SESSION_VERIFY_KEY` | `.env.shared`, optional | the public key of that signing key; when set and wrong, the service refuses to start |
 | `DATABASE_URL` | `.env.shared` | the **app** role of the environment (`qpanel_<env>_app`), never a migrator |
 | `DATABASE_URL_TEST` | `.env.shared` | tests only: `qpanel_test_app` on `qpanel_test` |
 | `QODANA_TOKEN` | `.env` | the Qodana gate of the hooks; one project per repo |

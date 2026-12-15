@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { createServer, listen, type ServerDeps } from '../../src/server.mts'
 import { createFakeDatabase } from '../support/fakeDatabase.mts'
+import { TEST_SIGNER } from '../support/sessionKeys.mts'
 import { cookieHeader, headerText, keygrip, SIGNATURES } from './cookies.ts'
 
 const REFRESH = JSON.stringify({ query: 'mutation { refresh { status accessToken } }' })
@@ -24,13 +25,13 @@ const report = vi.fn()
 const { db, queries } = createFakeDatabase()
 const deps: ServerDeps = {
   redis: redis as ServerDeps['redis'],
-  keys: createKeyspace('qpanel_dev:test:property:'),
+  keys: createKeyspace('qpanel_dev:test:property:', TEST_SIGNER),
   keygrip,
   readClaims: () => Promise.reject(new Error('a request without a signed cookie read the admin')),
   db,
   report,
   checkDependencies: () => Promise.resolve(),
-  nodeEnv: 'production',
+  introspection: false,
   trustProxy: true
 }
 
@@ -39,7 +40,7 @@ let url = ''
 
 beforeAll(async () => {
   server = await createServer(deps)
-  url = `http://127.0.0.1:${String(await listen(server.httpServer, 0))}/admin-authenticated-authorization`
+  url = `http://127.0.0.1:${String(await listen(server.httpServer, 0, '127.0.0.1'))}/admin-authenticated-authorization`
 })
 afterAll(async () => {
   await server.apolloServer.stop()

@@ -14,6 +14,7 @@ import { type SentryApi, startSentry, WITHHELD, withholdText } from '../../src/o
 import { reportError } from '../../src/report.mts'
 import { createServer, listen } from '../../src/server.mts'
 import { createFakeDatabase } from '../support/fakeDatabase.mts'
+import { TEST_SIGNER } from '../support/sessionKeys.mts'
 
 const DSN = 'https://public@127.0.0.1:9/1'
 
@@ -195,16 +196,16 @@ describe('with the real SDK', () => {
     const { db } = createFakeDatabase()
     const server = await createServer({
       redis: {} as never,
-      keys: createKeyspace('qpanel_dev:test:sentry:'),
+      keys: createKeyspace('qpanel_dev:test:sentry:', TEST_SIGNER),
       keygrip,
       readClaims: () => Promise.resolve({ email: 'admin@example.test' }),
       db,
       report: reportError,
       checkDependencies: () => Promise.resolve(),
-      nodeEnv: 'test',
+      introspection: true,
       trustProxy: false
     })
-    const port = await listen(server.httpServer, 0)
+    const port = await listen(server.httpServer, 0, '127.0.0.1')
     const refresh = (cookie?: string) =>
       fetch(`http://127.0.0.1:${String(port)}/admin-authenticated-authorization`, {
         method: 'POST',

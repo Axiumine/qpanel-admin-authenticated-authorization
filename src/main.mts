@@ -13,7 +13,7 @@ const deps = createProcessDeps(process, Sentry)
 try {
   const service = await start()
 
-  console.info(listeningMessage(service.port, process.env['NODE_ENV']))
+  console.info(listeningMessage(service.host, service.port, process.env['NODE_ENV']))
   process.on('SIGTERM', () => void gracefulShutdown('SIGTERM', service, deps))
   process.on('SIGINT', () => void gracefulShutdown('SIGINT', service, deps))
 } catch (error) {

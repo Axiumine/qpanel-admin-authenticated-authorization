@@ -1,6 +1,9 @@
 /** The name of this service in logs and in `pg_stat_activity.application_name`: the repository name, spelled out. */
 export const SERVICE_NAME = 'qpanel-admin-authenticated-authorization'
 
+/** Where it listens when `HOST` says nothing: only this machine, which is where nginx runs. */
+export const DEFAULT_HOST = '127.0.0.1'
+
 /** The path of the one GraphQL endpoint. The edge (nginx, Phase 11) routes `/admin-authenticated-authorization` here. */
 export const ENDPOINT = '/admin-authenticated-authorization'
 
@@ -22,6 +25,7 @@ export const REQUIRED_ENV_VARS = [
   'REDIS_USERNAME',
   'REDIS_PASSWORD',
   'REDIS_KEY',
+  'SESSION_SIGNING_KEY',
   'DATABASE_URL'
 ] as const
 
@@ -29,13 +33,21 @@ export const REQUIRED_ENV_VARS = [
 export interface Config {
   /** The TCP port. `0` asks the system for a free one (the integration tests). */
   readonly port: number
+  /** The address to listen on: `HOST`, loopback when it is empty. nginx, on the same host, is what reaches this service. */
+  readonly host: string
   /** `KEYGRIP_KEK` as the environment holds it (base64); `readKek` in qpanel-common is the one place that decodes it. */
   readonly keygripKek: string
+  /** `SESSION_SIGNING_KEY`: base64 of 32 bytes, the key that signs the sessions this service rotates (ADR-053). ⚠️ A secret. */
+  readonly sessionSigningKey: string
+  /** `SESSION_VERIFY_KEY`, when the environment holds it: the public key the readers are given. Checked against the signing key at boot. */
+  readonly sessionVerifyKey: string | undefined
   /** `REDIS_KEY`: `qpanel_<env>:`, validated by `createKeyspace`. */
   readonly redisKey: string
   /** `DATABASE_URL`: the `qpanel_<env>_app` role, never a migrator. Never logged, never in an error. */
   readonly databaseUrl: string
   readonly nodeEnv: string | undefined
+  /** `NODE_ENV` is `development` or `test`: introspection on. Any other value, or none, and it is off. */
+  readonly introspection: boolean
   /** `TRUST_PROXY=1` reads the client address from `X-Forwarded-For`: only behind a proxy that sets it (nginx, Phase 11). */
   readonly trustProxy: boolean
 }
@@ -76,10 +88,15 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
 
   return {
     port: Number(port),
+    host: env['HOST'] === undefined || env['HOST'] === '' ? DEFAULT_HOST : env['HOST'],
     keygripKek: env['KEYGRIP_KEK'] as string,
+    sessionSigningKey: env['SESSION_SIGNING_KEY'] as string,
+    sessionVerifyKey:
+      env['SESSION_VERIFY_KEY'] === undefined || env['SESSION_VERIFY_KEY'] === '' ? undefined : env['SESSION_VERIFY_KEY'],
     redisKey: env['REDIS_KEY'] as string,
     databaseUrl: env['DATABASE_URL'] as string,
     nodeEnv: env['NODE_ENV'],
+    introspection: env['NODE_ENV'] === 'development' || env['NODE_ENV'] === 'test',
     trustProxy: env['TRUST_PROXY'] === '1'
   }
 }

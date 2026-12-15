@@ -7,7 +7,7 @@ import { REQUIRED_ENV_VARS, SERVICE_NAME } from './config.mts'
  * What this service reads, and so what Infisical may give it: nothing else a folder holds reaches the process. `NODE_ENV`
  * stays with whoever starts it.
  */
-export const INFISICAL_NAMES: readonly string[] = [...REQUIRED_ENV_VARS, 'REDIS_TLS', 'TRUST_PROXY', 'DSN']
+export const INFISICAL_NAMES: readonly string[] = [...REQUIRED_ENV_VARS, 'SESSION_VERIFY_KEY', 'REDIS_TLS', 'TRUST_PROXY', 'DSN']
 
 /** The folders read unless `INFISICAL_SECRET_PATHS` names others: what the services share, then this one's own. */
 export const INFISICAL_SECRET_PATHS: readonly string[] = ['/shared', `/${SERVICE_NAME}`]

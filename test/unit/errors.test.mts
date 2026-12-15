@@ -88,7 +88,7 @@ describe('failRefresh: a rate limit and a lost race', () => {
 describe('failRefresh: a refused refresh token', () => {
   it('audits a replay, once, as the session family, and answers 498', async () => {
     const { deps, rows, report } = setup()
-    const error = await thrown(new RefreshRefusedError('replayed', FAMILY, ADMIN_ID), deps)
+    const error = await thrown(new RefreshRefusedError('replayed', FAMILY, ADMIN_ID, true), deps)
 
     expect(statusOf(error)).toBe(498)
     expect(rows).toEqual([
@@ -110,7 +110,7 @@ describe('failRefresh: a refused refresh token', () => {
   it('audits a replay whose account is unknown, with an empty detail', async () => {
     const { deps, rows } = setup()
 
-    await thrown(new RefreshRefusedError('replayed', FAMILY, undefined), deps)
+    await thrown(new RefreshRefusedError('replayed', FAMILY, undefined, true), deps)
 
     expect(rows).toHaveLength(1)
     expect((rows[0] as { row: { detail: string } }).row.detail).toBe('{}')
@@ -128,9 +128,38 @@ describe('failRefresh: a refused refresh token', () => {
     }
   )
 
+  // S-12: a consumed token can be replayed any number of times, and only the first replay finds a session left to remove.
+  it('writes no audit row for a replay that removed nothing, and answers the same 498', async () => {
+    const { deps, rows, report } = setup()
+    const error = await thrown(new RefreshRefusedError('replayed', FAMILY, ADMIN_ID, false), deps)
+
+    expect(statusOf(error)).toBe(498)
+    expect(rows).toEqual([])
+    expect(report).not.toHaveBeenCalled()
+  })
+
+  it('writes no audit row for a replay that says nothing about what it removed', async () => {
+    const { deps, rows } = setup()
+
+    await thrown(new RefreshRefusedError('replayed', FAMILY, ADMIN_ID), deps)
+
+    expect(rows).toEqual([])
+  })
+
+  it.each<RefreshRefusal>(['missing', 'capReached', 'malformed'])(
+    'writes no audit row for %s even when a lineage was revoked',
+    async (reason) => {
+      const { deps, rows } = setup()
+
+      await thrown(new RefreshRefusedError(reason, FAMILY, ADMIN_ID, true), deps)
+
+      expect(rows).toEqual([])
+    }
+  )
+
   it('writes no audit row for a replay that names no family: there is nothing to attach it to', async () => {
     const { deps, rows } = setup()
-    const error = await thrown(new RefreshRefusedError('replayed'), deps)
+    const error = await thrown(new RefreshRefusedError('replayed', undefined, undefined, true), deps)
 
     expect(statusOf(error)).toBe(498)
     expect(rows).toEqual([])
@@ -156,7 +185,7 @@ describe('failRefresh: a refused refresh token', () => {
   it('reports a failed audit write, with its own words, and still answers 498: the lineage is already revoked', async () => {
     const auditFailure = new Error('connection refused')
     const { deps, report } = setup(() => Promise.reject(auditFailure))
-    const error = await thrown(new RefreshRefusedError('replayed', FAMILY, ADMIN_ID), deps)
+    const error = await thrown(new RefreshRefusedError('replayed', FAMILY, ADMIN_ID, true), deps)
 
     expect(statusOf(error)).toBe(498)
     expect(report).toHaveBeenCalledTimes(1)
