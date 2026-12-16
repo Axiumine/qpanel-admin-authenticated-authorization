@@ -26,6 +26,11 @@ function chain(length: number): string {
   return `{ ...F0 } ${spreads.join(' ')} fragment F${length} on Query { a }`
 }
 
+/** `{ ... { ... { a } } }`: `levels` inline fragments, one inside the other, that lead to one field. */
+function nested(levels: number): string {
+  return `{ ${'... { '.repeat(levels)}a${' }'.repeat(levels)} }`
+}
+
 describe('singleRootField', () => {
   it.each([
     ['a field', '{ a }'],
@@ -82,6 +87,13 @@ describe('singleRootField', () => {
     expect(errorsOf(chain(10))).toEqual([ONE])
     expect(errorsOf(chain(11))).toEqual([ONE])
     expect(errorsOf(chain(40))).toEqual([ONE])
+  })
+
+  it('walks inline fragments ten levels deep, one inside the other, and refuses ones that go further', () => {
+    expect(errorsOf(nested(9))).toEqual([])
+    expect(errorsOf(nested(10))).toEqual([])
+    expect(errorsOf(nested(11))).toEqual([ONE])
+    expect(errorsOf(nested(40))).toEqual([ONE])
   })
 
   it('refuses a fragment that spreads itself, without looping', () => {
