@@ -35,6 +35,7 @@ export const MAX_RECURSIVE_SELECTIONS = 100
  */
 async function readBody(ctx: Koa.Context, parseBody: ReturnType<typeof bodyParser>): Promise<void> {
   try {
+    // Stryker disable next-line ArrowFunction: koa-bodyparser awaits what `next` returns and reads nothing of it, so a `next` that returns undefined behaves the same
     await parseBody(ctx, () => Promise.resolve())
   } catch (error) {
     if ((error as { status?: number }).status !== 400) throw error
