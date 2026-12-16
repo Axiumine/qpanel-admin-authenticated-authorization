@@ -578,13 +578,10 @@ docker image inspect "$LINTER" > /dev/null 2>&1 ||
 	push_block "linter image $LINTER not present locally." \
 		"docker pull $LINTER"
 
-# Metadata check only: no value is read here. qodana.sh takes the token from the environment, this tree's env file or
-# Infisical (ADR-041), and never prints it.
-[ -n "${QODANA_TOKEN:-}" ] || grep -qsE "^[[:space:]]*QODANA_TOKEN[=][\"']?[^\"'[:space:]]" "$ENV_FILE" ||
-	node .githooks/gate-env.mjs --configured ||
-	push_block "no QODANA_TOKEN in the environment or in $ENV_FILE, and Infisical is not set up — Qodana 2023.2+ refuses to start without one." \
-		'# get a project token from https://qodana.cloud, then keep it in Infisical (README) or:' \
-		"echo 'QODANA_TOKEN=<token>' >> $ENV_FILE"
+# qodana.sh takes the token from Infisical only (parent ADR-055), and never prints it. Here: whether Infisical is set up.
+node .githooks/gate-env.mjs --configured ||
+	push_block "Infisical is not set up — QODANA_TOKEN comes from there only, and Qodana 2023.2+ refuses to start without one." \
+		'# set the INFISICAL_* settings in the workspace .env.shared (env.shared.example)'
 
 echo "pre-push [7/7]: enforcing the Qodana gate ($LINTER)…"
 

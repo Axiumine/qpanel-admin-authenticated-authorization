@@ -1,25 +1,27 @@
 #!/usr/bin/env node
-// gate-env: a setting a gate needs, and neither the shell nor an env file holds, may come from the owner's Infisical (ADR-041).
+// gate-env: what a gate needs may come from the owner's Infisical, read with the official SDK, `@infisical/sdk` (ADR-055).
 //
 //   await fillGateEnv({ tree, env: process.env, names })        # test/support/gateEnv.mts, before a suite runs
 //   node .githooks/gate-env.mjs NAME[,NAME…] -- command [arg…]  # qodana.sh
 //   node .githooks/gate-env.mjs --configured                    # the hooks: exit 0 when the settings are there
 //
-// Infisical is asked only when one of the names has no value, and only when the INFISICAL_* settings are there, in the shell
-// or in an env file. A value that is set wins. The folders are /shared and /<repository>, unless INFISICAL_SECRET_PATHS names
-// others. Only names are ever printed. Without the settings nothing happens, which is how CI runs.
+// `QODANA_TOKEN` comes from Infisical and from nowhere else: a value in the shell or in an env file is dropped. Every other
+// name is asked for only when neither the shell nor an env file holds it; a value that is set wins. Infisical is asked only
+// when the INFISICAL_* settings are there, in the shell or in an env file, and without them nothing happens, which is how CI
+// runs. The folders are /shared and /<repository>, unless INFISICAL_SECRET_PATHS names others. Only names are ever printed.
 //
 // Identical in every package repository: ./scripts/hooks-drift-check.sh of the root refuses a copy that differs.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { dirname, join, parse } from 'node:path'
 import tls from 'node:tls'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import { parseEnv } from 'node:util'
 
-const CLIENT = '@axiumine/qpanel-common/config/infisical'
+// Names that Infisical alone may give.
+const VAULT_ONLY = ['QODANA_TOKEN']
 
-// Any one of them means somebody asked for Infisical: the client refuses a set with a gap in it.
+// Any one of them means somebody asked for Infisical: a set with a gap in it is refused.
 const SETTINGS = [
   'INFISICAL_URL',
   'INFISICAL_CLIENT_ID',
@@ -27,6 +29,14 @@ const SETTINGS = [
   'INFISICAL_PROJECT_ID',
   'INFISICAL_ENVIRONMENT'
 ]
+
+// A message names settings, names and statuses, never a value.
+class InfisicalError extends Error {
+  constructor(message) {
+    super(message)
+    this.name = 'InfisicalError'
+  }
+}
 
 // The nearest folder at or above `from` that holds `name`.
 function holderOf(name, from) {
@@ -68,13 +78,91 @@ function settingsOf(tree, env) {
 
 const asksForInfisical = (settings) => SETTINGS.some((name) => settings[name])
 
+/** The settings checked, and the folders to read, in order. */
+function vaultOf(settings, tree) {
+  const missing = SETTINGS.filter((name) => !settings[name])
+  if (missing.length > 0) throw new InfisicalError(`Missing environment variables: ${missing.join(', ')}`)
+
+  const url = URL.parse(settings.INFISICAL_URL)
+  if (url?.protocol !== 'https:') throw new InfisicalError('Not an https URL: INFISICAL_URL')
+
+  const { name } = JSON.parse(readFileSync(join(tree, 'package.json'), 'utf8'))
+  const listed = settings.INFISICAL_SECRET_PATHS
+  const paths = listed ? listed.split(',').map((path) => path.trim()) : ['/shared', `/${name.split('/').at(-1)}`]
+  if (!paths.every((path) => path.startsWith('/'))) {
+    throw new InfisicalError('Not a comma-separated list of folders, each starting with "/": INFISICAL_SECRET_PATHS')
+  }
+
+  return { origin: url.origin, paths }
+}
+
+/** The failure of a request that got no answer: Node's code for it, never its message, which quotes the address. */
+function unreachable(error) {
+  const code = error.cause?.code ?? error.name
+  const hint = /CERT|VERIFY/.test(code) ? '. Check its certificate and NODE_EXTRA_CA_CERTS' : ''
+  return new InfisicalError(`Infisical cannot be reached (${code})${hint}`)
+}
+
+/** Every secret of the folders, by name. A later folder wins, its own secrets over what it imports; an empty value never shadows. */
+async function readVault(settings, { origin, paths }) {
+  const { InfisicalSDK } = await import('@infisical/sdk')
+  const realFetch = globalThis.fetch
+  let failure
+
+  // The SDK calls the global `fetch` and would follow a redirect, which carries the identity's credential with it: refused
+  // here. It is also where the reason of a failure is read, without the SDK's message, which quotes the address.
+  globalThis.fetch = async (url, init) => {
+    try {
+      const response = await realFetch(url, { ...init, redirect: 'error' })
+      failure = response.ok ? undefined : new InfisicalError(`Infisical refused a request: HTTP ${response.status}`)
+      return response
+    } catch (error) {
+      failure = unreachable(error)
+      throw error
+    }
+  }
+
+  try {
+    const client = new InfisicalSDK({ siteUrl: origin })
+    await client.auth().universalAuth.login({
+      clientId: settings.INFISICAL_CLIENT_ID,
+      clientSecret: settings.INFISICAL_CLIENT_SECRET
+    })
+
+    const found = new Map()
+    for (const secretPath of paths) {
+      const { secrets, imports = [] } = await client.secrets().listSecrets({
+        environment: settings.INFISICAL_ENVIRONMENT,
+        projectId: settings.INFISICAL_PROJECT_ID,
+        secretPath,
+        includeImports: true
+      })
+      for (const entry of [...imports.flatMap((imported) => imported.secrets), ...secrets]) {
+        if (entry.secretValue !== '') found.set(entry.secretKey, entry)
+      }
+    }
+    return found
+  } catch (error) {
+    // The message of an error is never kept: it could quote a value or the address.
+    throw failure ?? new InfisicalError(`Infisical answered with something unexpected (${error.name})`)
+  } finally {
+    globalThis.fetch = realFetch
+  }
+}
+
+const listOf = (names) => (names.length === 0 ? 'none' : names.join(', '))
+
 /**
- * Sets in `env` each of `names` that the shell and the env files of `tree` leave without a value and Infisical holds. A value
- * an env file holds is not copied: whoever reads that file still does. Answers the names it set. Throws the client's
- * `InfisicalError` when the settings are incomplete or a secret cannot be had.
+ * Sets in `env` each of `names` that Infisical holds and that the shell and the env files of `tree` leave without a value,
+ * or that Infisical alone may give. A value an env file holds is not copied: whoever reads that file still does. Answers the
+ * names it set. Throws an `InfisicalError` when the settings are incomplete or Infisical cannot be read.
  */
-export async function fillGateEnv({ tree, env, names, fetch = globalThis.fetch, print = console.error }) {
+export async function fillGateEnv({ tree, env, names, print = console.error }) {
+  const vaultOnly = names.filter((name) => VAULT_ONLY.includes(name))
+  for (const name of vaultOnly) delete env[name]
+
   const settings = settingsOf(tree, env)
+  for (const name of vaultOnly) delete settings[name]
 
   if (names.every((name) => settings[name]) || !asksForInfisical(settings)) return []
 
@@ -82,20 +170,26 @@ export async function fillGateEnv({ tree, env, names, fetch = globalThis.fetch, 
   const authority = settings.NODE_EXTRA_CA_CERTS
   if (authority) tls.setDefaultCACertificates([...tls.getCACertificates('default'), readFileSync(authority, 'utf8')])
 
-  const { name } = JSON.parse(readFileSync(join(tree, 'package.json'), 'utf8'))
-  // qpanel-common holds the client: its own source, not an installed copy of itself.
-  const source = join(tree, 'src', 'config', 'infisical.mts')
-  const client = await import(existsSync(source) ? pathToFileURL(source).href : CLIENT)
-  const filled = { ...settings }
-  const load = await client.loadInfisicalSecrets(filled, {
-    names,
-    secretPaths: ['/shared', `/${name.split('/').at(-1)}`],
-    fetch
-  })
+  const found = await readVault(settings, vaultOf(settings, tree))
+  const loaded = []
+  const kept = []
 
-  for (const loaded of load.loaded) env[loaded] = filled[loaded]
-  print(client.describeInfisicalLoad(load))
-  return load.loaded
+  for (const name of names) {
+    const entry = found.get(name)
+    if (entry === undefined) continue
+    if (settings[name]) {
+      kept.push(name)
+      continue
+    }
+    if (entry.secretValueHidden === true) {
+      throw new InfisicalError(`Infisical hides the value of ${name}: let the identity read secret values`)
+    }
+    env[name] = entry.secretValue
+    loaded.push(name)
+  }
+
+  print(`Infisical: loaded ${listOf(loaded)}; already set, left as they are: ${listOf(kept)}`)
+  return loaded
 }
 
 const USAGE = 'usage: gate-env.mjs NAME[,NAME…] -- command [arg…] | gate-env.mjs --configured'

@@ -107,7 +107,7 @@ service itself when it is started by hand: values already exported win). Print k
 | `SESSION_VERIFY_KEY` | `.env.shared`, optional | the public key of that signing key; when set and wrong, the service refuses to start |
 | `DATABASE_URL` | `.env.shared` | the **app** role of the environment (`qpanel_<env>_app`), never a migrator |
 | `DATABASE_URL_TEST` | `.env.shared` | tests only: `qpanel_test_app` on `qpanel_test` |
-| `QODANA_TOKEN` | `.env` | the Qodana gate of the hooks; one project per repo |
+| `QODANA_TOKEN` | Infisical only | the Qodana gate of the hooks; one project per repo (parent ADR-055) |
 
 PostgreSQL is needed for two things only: the `audit_event` insert and the `admin` read for the claims. Everything else is Redis.
 The service refuses to boot when a variable is missing (all of them are named at once, never a value), when `REDIS_KEY` names no
@@ -123,9 +123,10 @@ the preloaded module because koa-utils' Redis client reads the environment as `m
 wins, nothing else those folders hold reaches the process, and a load that fails stops the boot (`src/infisical.mts`,
 parent ADR-040).
 
-The tests and the Qodana gate ask Infisical only for a value that neither the shell nor an env file holds: the test
-settings (`DATABASE_URL_TEST`, `REDIS_*`) and `QODANA_TOKEN`, from the same two folders, which must both exist
-(`.githooks/gate-env.mjs`, parent ADR-041). Only names are printed. CI has no `INFISICAL_*` setting and never asks.
+The tests ask Infisical only for a value that neither the shell nor an env file holds (the test settings,
+`DATABASE_URL_TEST`, `REDIS_*`); the Qodana gate takes `QODANA_TOKEN` from Infisical alone, whatever the shell or an env file
+holds. Both read the same two folders, which must both exist, with the official SDK, `@infisical/sdk`
+(`.githooks/gate-env.mjs`, parent ADR-055). Only names are printed. CI has no `INFISICAL_*` setting and never asks.
 
 ## Error reporting
 
