@@ -86,13 +86,14 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new ConfigError('REDIS_IS_CLUSTER must be 1: qPanel runs on a Redis cluster')
   }
 
+  const sessionVerifyKey = env['SESSION_VERIFY_KEY']
+
   return {
     port: Number(port),
     host: env['HOST'] === undefined || env['HOST'] === '' ? DEFAULT_HOST : env['HOST'],
     keygripKek: env['KEYGRIP_KEK'] as string,
     sessionSigningKey: env['SESSION_SIGNING_KEY'] as string,
-    sessionVerifyKey:
-      env['SESSION_VERIFY_KEY'] === undefined || env['SESSION_VERIFY_KEY'] === '' ? undefined : env['SESSION_VERIFY_KEY'],
+    sessionVerifyKey: sessionVerifyKey === '' ? undefined : sessionVerifyKey,
     redisKey: env['REDIS_KEY'] as string,
     databaseUrl: env['DATABASE_URL'] as string,
     nodeEnv: env['NODE_ENV'],
