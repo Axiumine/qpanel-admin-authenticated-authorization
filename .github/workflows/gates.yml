@@ -218,10 +218,11 @@ jobs:
       # ---------------------------------------------------------------------------------------
       # Redis: a three-master cluster for test/integration/, then the qpanel_dev user the tests connect as.
       #
-      # `--network host`, because a cluster node announces the address it was reached on and every
-      # client here is on the same host. The ports come from the run id, so concurrent jobs on one
-      # runner host do not collide: node ports BASE+1..3, and the cluster bus is the node port plus
-      # 10000, which keeps every port below the ephemeral range.
+      # One container holds the three nodes and publishes their ports on 127.0.0.1. A job on the hardened
+      # runner cannot use `--network host` (its guard blocks the host's ports), and a node announces the address
+      # the tests reach it on. The ports come from the run id, so concurrent jobs on one runner host do not
+      # collide: node ports BASE+1..3 inside 12000-12999, the range the runner's installer opens
+      # (`--allow-host-port`); the cluster bus stays inside the container.
       # ---------------------------------------------------------------------------------------
       - name: Start a three-master Redis cluster
         if: steps.docs.outputs.docs_only != 'true' && steps.scaffold.outputs.present == 'true'
@@ -229,42 +230,45 @@ jobs:
           set -euo pipefail
           image='redis:8.10.3@sha256:91cc9227bca4d2f717b1ad33d2ebba8127c16b0c2ca731dd9e6010d7629227a5'
           prefix="qpanel-ci-redis-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          base=$((12000 + (GITHUB_RUN_ID % 1000) * 10))
+          base=$((12000 + (GITHUB_RUN_ID % 100) * 10))
           {
-            echo "REDIS_CI_IMAGE=$image"
             echo "REDIS_CI_PREFIX=$prefix"
             echo "REDIS_CI_BASE=$base"
           } >> "$GITHUB_ENV"
 
-          for i in 1 2 3; do
-            docker run -d --name "$prefix-$i" --network host "$image" sh -c '
-              printf "%s\n" "port $0" "bind 127.0.0.1" "protected-mode no" "cluster-enabled yes" \
-                "cluster-config-file /data/nodes.conf" "cluster-node-timeout 5000" \
-                "appendonly no" "save \"\"" "requirepass $1" "masterauth $1" > /tmp/redis.conf
-              exec redis-server /tmp/redis.conf
-            ' "$((base + i))" "$CI_REDIS_PASSWORD" > /dev/null
-          done
+          docker run -d --name "$prefix" \
+            -p "127.0.0.1:$((base + 1)):$((base + 1))" -p "127.0.0.1:$((base + 2)):$((base + 2))" -p "127.0.0.1:$((base + 3)):$((base + 3))" \
+            "$image" sh -c '
+              for i in 1 2 3; do
+                port=$(($0 + i))
+                printf "%s\n" "port $port" "bind 0.0.0.0" "protected-mode no" "cluster-enabled yes" \
+                  "cluster-announce-ip 127.0.0.1" "cluster-config-file /data/nodes-$port.conf" "cluster-node-timeout 5000" \
+                  "appendonly no" "save \"\"" "requirepass $1" "masterauth $1" > "/tmp/redis-$port.conf"
+                redis-server "/tmp/redis-$port.conf" &
+              done
+              wait
+            ' "$base" "$CI_REDIS_PASSWORD" > /dev/null
 
           for i in 1 2 3; do
             for attempt in $(seq 1 30); do
-              if docker exec -e REDISCLI_AUTH="$CI_REDIS_PASSWORD" "$prefix-$i" redis-cli -p "$((base + i))" ping 2> /dev/null | grep -qx PONG; then
+              if docker exec -e REDISCLI_AUTH="$CI_REDIS_PASSWORD" "$prefix" redis-cli -p "$((base + i))" ping 2> /dev/null | grep -qx PONG; then
                 break
               fi
               if [ "$attempt" = 30 ]; then
                 echo "node $i never answered" >&2
-                docker logs "$prefix-$i" >&2 || true
+                docker logs "$prefix" >&2 || true
                 exit 1
               fi
               sleep 1
             done
           done
 
-          docker run --rm --network host -e REDISCLI_AUTH="$CI_REDIS_PASSWORD" "$image" \
+          docker exec -e REDISCLI_AUTH="$CI_REDIS_PASSWORD" "$prefix" \
             redis-cli --cluster create "127.0.0.1:$((base + 1))" "127.0.0.1:$((base + 2))" "127.0.0.1:$((base + 3))" \
             --cluster-replicas 0 --cluster-yes
 
           for attempt in $(seq 1 30); do
-            if docker exec -e REDISCLI_AUTH="$CI_REDIS_PASSWORD" "$prefix-1" redis-cli -p "$((base + 1))" cluster info | grep -q 'cluster_state:ok'; then
+            if docker exec -e REDISCLI_AUTH="$CI_REDIS_PASSWORD" "$prefix" redis-cli -p "$((base + 1))" cluster info | grep -q 'cluster_state:ok'; then
               break
             fi
             if [ "$attempt" = 30 ]; then
@@ -275,7 +279,7 @@ jobs:
           done
 
       # The same rules as qpanel-db-setup's redis/bootstrap-acl.sh (docs/redis.md explains each one), set on every node: ACLs
-      # are per node. The clients run inside the Redis image because the runner host may lack redis-cli. The check after
+      # are per node. The clients run inside the cluster's container because the runner host may lack redis-cli. The check after
       # it is the script's own DRYRUN: the prefix is allowed, another key is refused, and so is SCAN, which the tests'
       # cleanup must never need. The variables the tests read are exported last, and they name the user and nothing else.
       - name: Create the qpanel_dev ACL user and point the tests at the cluster
@@ -283,7 +287,7 @@ jobs:
         run: |
           set -euo pipefail
           admin() {
-            docker run --rm --network host -e REDISCLI_AUTH="$CI_REDIS_PASSWORD" "$REDIS_CI_IMAGE" \
+            docker exec -e REDISCLI_AUTH="$CI_REDIS_PASSWORD" "$REDIS_CI_PREFIX" \
               redis-cli -p "$1" --no-auth-warning "${@:2}" 2>&1
           }
           for i in 1 2 3; do
@@ -415,5 +419,5 @@ jobs:
         if: always()
         run: |
           if [ -n "${REDIS_CI_PREFIX:-}" ]; then
-            docker ps -aq --filter "name=${REDIS_CI_PREFIX}-" | xargs -r docker rm -f > /dev/null
+            docker rm -f "$REDIS_CI_PREFIX" > /dev/null 2>&1 || true
           fi
