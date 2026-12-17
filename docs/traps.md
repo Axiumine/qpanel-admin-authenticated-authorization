@@ -74,7 +74,7 @@ import of both entry points, and `test/support/setupEnv.mts` loads the same file
 ⚠️ **Integration tests connect as `qpanel_dev` and `qpanel_test_app` and as no one else**, under `qpanel_dev:test:<run id>:`
 (`test/support/redis.mts`, `test/support/postgres.mts` refuse anything else). A run deletes exactly the keys it saw: the ACL has no
 `SCAN`. Without the Redis and `DATABASE_URL_TEST` variables the integration tests, and so `yarn test:cov`, fail; they come from the
-workspace's `.env.shared`, which the suite reads itself. Never read or print it.
+workspace's `.env.shared`, which the suite reads itself. Never print or commit it.
 
 ⚠️ **`graphql` must be one copy.** `@axiumine/koa-utils` and Apollo Server load its CommonJS build under Node; Vite would pick the ES
 one for the code it transforms, and `instanceof GraphQLError` across the two is false. Both vitest configs alias `graphql` to the file
