@@ -1,3 +1,6 @@
+import { createServer as createHttpServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+
 import { ADMIN_ID } from '@axiumine/qpanel-common/db/schema'
 import { RefreshRefusedError } from '@axiumine/qpanel-common/session/errors'
 import { KEYGRIP_ALGORITHM } from '@axiumine/qpanel-common/session/keygrip'
@@ -168,6 +171,7 @@ describe('with the real SDK', () => {
   let consoleWarn: MockInstance<typeof console.warn>
 
   beforeAll(() => {
+    vi.stubEnv('SENTRY_TRACES_SAMPLE_RATE', '1')
     consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
   })
@@ -175,6 +179,7 @@ describe('with the real SDK', () => {
   afterAll(async () => {
     await Sentry.close()
     for (const event of processEvents) for (const listener of added(event)) process.removeListener(event, listener)
+    vi.unstubAllEnvs()
     vi.restoreAllMocks()
   })
 
@@ -236,6 +241,48 @@ describe('with the real SDK', () => {
     expect(sent).not.toContain('Tr0ub4dor')
     expect(sent).not.toContain(presented)
     expect(sent).not.toContain(signature)
+  })
+
+  // `SENTRY_TRACES_SAMPLE_RATE` is in the environment as the SDK starts (`beforeAll`), and the request asks to be sampled.
+  it('carries nothing of a request, and no span, log or metric, even when the environment asks for tracing', async () => {
+    const service = createHttpServer((request, response) => {
+      request.resume().on('end', () => {
+        Sentry.logger.info('Tr0ub4dor in a log')
+        Sentry.metrics.count('Tr0ub4dor', 1)
+        Sentry.captureMessage('Tr0ub4dor in a message')
+        reportError(new Error('Tr0ub4dor in an error'), 'request failed')
+        response.end()
+      })
+    })
+
+    await new Promise<void>((resolve) => service.listen(0, '127.0.0.1', resolve))
+
+    const earlier = (await sentEvents()).length
+
+    try {
+      await fetch(`http://127.0.0.1:${String((service.address() as AddressInfo).port)}/?q=Tr0ub4dor-query`, {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer Tr0ub4dor-bearer',
+          cookie: 'refresh_token=Tr0ub4dor-cookie',
+          'x-note': 'Tr0ub4dor-header',
+          'sentry-trace': '12312012123120121231201212312012-1121201211212012-1'
+        },
+        body: 'Tr0ub4dor-body'
+      })
+    } finally {
+      service.close()
+    }
+
+    await expect(sentEvents()).resolves.toHaveLength(earlier + 2)
+
+    const types = (envelopes as [unknown, [{ type: string }, unknown][]][]).flatMap(([, items]) =>
+      items.map(([header]) => header.type)
+    )
+
+    // A client report is the SDK's count of what it dropped, by category: no text.
+    expect(types.filter((type) => type !== 'event' && type !== 'client_report')).toEqual([])
+    expect(JSON.stringify(envelopes)).not.toContain('Tr0ub4dor')
   })
 
   it('captures an unhandled rejection without printing it', async () => {

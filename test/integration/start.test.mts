@@ -25,6 +25,8 @@ const envFor = (overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => ({
   REDIS_KEY: world.run.prefix,
   KEYGRIP_KEK: world.kekText,
   SESSION_SIGNING_KEY: TEST_SIGNING_KEY,
+  // Never the one of the workspace's env file, which belongs to another signing key.
+  SESSION_VERIFY_KEY: undefined,
   DATABASE_URL: testDatabaseUrl(),
   ...overrides
 })
