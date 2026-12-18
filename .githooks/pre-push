@@ -1,27 +1,27 @@
 #!/usr/bin/env bash
-# Seven gates, all blocking:
+# Six gates, all blocking:
 #   1. semgrep   — SAST: vendored rules, native binary, offline (yarn semgrep:ci)
 #   2. trivy     — dependency advisories, HIGH+ , production tree only
 #   3. lint      — eslint + prettier --check over the whole tree (yarn lint:check)
 #   4. types     — test/ type-checked too, not just src/ (yarn typecheck)
 #   5. coverage  — 100% on every metric (yarn test:cov)
 #   6. mutation  — 100% mutation score (yarn test:mutation)
-#   7. Qodana    — inspections, SAST, license audit, coverage (qodana.yaml)
 #
 # Coverage proves the lines ran. Mutation proves the assertions actually catch a
-# change in them. Qodana proves nothing else regressed — and is the only gate
-# that ever sees the merge commit (see gate 7). Neither number may be lowered: if one goes red the fix is a test,
+# change in them. Neither number may be lowered: if one goes red the fix is a test,
 # a deleted dead branch, or — for a provably equivalent mutant — a documented
 # `// Stryker disable next-line <Mutator>: <why>`.
 #
-# Ahead of all seven: node. Yarn 4 does not enforce `engines.node` — yarn classic exited 1
+# Qodana runs once per release in CI (parent ADR-057); there is no local Qodana gate.
+#
+# Ahead of all six: node. Yarn 4 does not enforce `engines.node` — yarn classic exited 1
 # on a mismatch, and nothing else took over — so the check below is the enforcement.
 # Without the switch below, a push from a shell on the machine default node runs every
 # gate on the wrong runtime and fails, if it fails, under whatever banner that gate
 # prints, which is never what went wrong.
 #
 # A documentation-only push runs gates 1 to 3 alone (ADR-032 of the workspace, .githooks/docs-only.sh): a change
-# to nothing but a root *.md or a docs/**/*.md changes nothing the gates 4 to 7 read.
+# to nothing but a root *.md or a docs/**/*.md changes nothing the gates 4 to 6 read.
 #
 # Pre-scaffold: while the repo has no package.json there is nothing to gate, and the hook
 # says so and pushes. Once package.json exists every gate is mandatory.
@@ -60,7 +60,7 @@ fi
 # mode.
 # ---------------------------------------------------------------------------
 if [ ! -f package.json ]; then
-	echo 'pre-push: no package.json yet — the semgrep, trivy, lint, type, coverage, mutation and Qodana gates start once it exists. Nothing to gate here; pushing.'
+	echo 'pre-push: no package.json yet — the semgrep, trivy, lint, type, coverage and mutation gates start once it exists. Nothing to gate here; pushing.'
 	exit 0
 fi
 
@@ -125,7 +125,7 @@ PUSH BLOCKED — wrong node.
 
 node $(node -v 2> /dev/null || echo '(not found)') does not satisfy engines.node ^$REQUIRED_NODE, and nvm could
 not be used to switch — either it is not installed at \${NVM_DIR:-\$HOME/.nvm}/nvm.sh
-or that version is not installed. The seven gates below would all run on the
+or that version is not installed. The six gates below would all run on the
 wrong runtime, so none of what they reported could be trusted.
 
 Fix it with:
@@ -171,22 +171,21 @@ fi
 #
 # `semgrep:ci` is the --error variant of `yarn semgrep`: exit 1 on any finding,
 # plus a SARIF at semgrep.sarif (gitignored). It runs the NATIVE semgrep binary —
-# on developer machines Docker is kept for Qodana alone. Every rule is vendored
+# developer machines need no container for it. Every rule is vendored
 # under semgrep/, so the verdict is offline and reproducible; the two environment
 # variables below keep it so, because without a container's `--network none`
 # nothing else would stop the binary from phoning home for metrics or a version
 # check.
 #
-# ⚠️ This is NOT the same scan as Qodana's SAST. Qodana runs JetBrains
-# inspections over the whole tree; this runs the semgrep rules vendored under
-# semgrep/ plus semgrep/custom.yml, whose rules are qPanel's own — plaintext
-# secrets, tokens and the master key never reach a log or an error message.
+# It runs the semgrep rules vendored under semgrep/ plus semgrep/custom.yml, whose
+# rules are qPanel's own — plaintext secrets, tokens and the master key never
+# reach a log or an error message.
 #
 # Bypass: `SKIP_SEMGREP=1 git push` — for a broken install, never for a finding.
 # ---------------------------------------------------------------------------
 
 if [ -n "${SKIP_SEMGREP:-}" ]; then
-	echo 'pre-push [1/7]: Semgrep gate skipped — SKIP_SEMGREP is set.' >&2
+	echo 'pre-push [1/6]: Semgrep gate skipped — SKIP_SEMGREP is set.' >&2
 else
 	# $1 = what is wrong, $2… = the command(s) that fix it. A missing prerequisite
 	# blocks; it never warns and continues. A gate that steps aside when it cannot
@@ -224,7 +223,7 @@ else
 
 	SEMGREP_VERSION="$(semgrep --version 2> /dev/null | head -n 1 || true)"
 
-	echo "pre-push [1/7]: running the SAST gate (semgrep ${SEMGREP_VERSION:-unknown version})…"
+	echo "pre-push [1/6]: running the SAST gate (semgrep ${SEMGREP_VERSION:-unknown version})…"
 
 	if ! SEMGREP_SEND_METRICS=off SEMGREP_ENABLE_VERSION_CHECK=0 yarn semgrep:ci; then
 		cat >&2 <<'MSG'
@@ -247,16 +246,14 @@ MSG
 		exit 1
 	fi
 
-	echo 'pre-push [1/7]: Semgrep clean.'
+	echo 'pre-push [1/6]: Semgrep clean.'
 fi
 
 # ---------------------------------------------------------------------------
 # Gate 2 — Trivy (dependency advisories). Gate 1 asks whether the code this repo
-# wrote is safe; this one asks whether the code it installed is. Qodana's
-# `VulnerableLibrariesLocal` reports zero everywhere because it is an offline
-# heuristic that queries no advisory feed at all, so nothing else answers the
-# question. A security check that cannot report is indistinguishable from a
-# passing one.
+# wrote is safe; this one asks whether the code it installed is. It is the only
+# gate that queries an advisory feed, so nothing else answers the question. A
+# security check that cannot report is indistinguishable from a passing one.
 #
 # Not `yarn audit`: `npm audit` needs a package-lock.json this workspace does not have, and `yarn npm audit` sends the whole dependency tree
 # to a registry endpoint. Trivy reads yarn.lock natively, Yarn 4 format included, and offline apart from its advisory database.
@@ -264,7 +261,7 @@ fi
 # ⚠️ It suppresses devDependencies by default, and that is the property that makes
 # this gate keepable rather than the one everybody learns to bypass: an advisory
 # in something only `yarn build` ever loads does not block a push. HIGH and
-# CRITICAL only, matching qodana.yaml's own `critical: 0 / high: 0`.
+# CRITICAL only.
 #
 # ⚠️ --skip-dirs .stryker-tmp is load-bearing. A crashed mutation run leaves a
 # sandbox behind holding a COPY of yarn.lock as it was that day, and trivy reports
@@ -280,7 +277,7 @@ fi
 # ---------------------------------------------------------------------------
 
 if [ -n "${SKIP_TRIVY:-}" ]; then
-	echo 'pre-push [2/7]: dependency-advisory gate skipped — SKIP_TRIVY is set.' >&2
+	echo 'pre-push [2/6]: dependency-advisory gate skipped — SKIP_TRIVY is set.' >&2
 else
 	# Same contract as the SAST gate above: a missing prerequisite blocks, it never
 	# warns and continues. A gate that steps aside when it cannot run is not a gate.
@@ -315,7 +312,7 @@ else
 
 	TRIVY_VERSION="$(trivy --version 2> /dev/null | head -n 1 || true)"
 
-	echo "pre-push [2/7]: checking dependency advisories (${TRIVY_VERSION:-trivy, unknown version})…"
+	echo "pre-push [2/6]: checking dependency advisories (${TRIVY_VERSION:-trivy, unknown version})…"
 
 	# --db-repository is not a preference: from here mirror.gcr.io answers 404 for
 	# the database layer and trivy treats that as fatal rather than falling back to
@@ -351,10 +348,10 @@ MSG
 		exit 1
 	fi
 
-	echo 'pre-push [2/7]: no HIGH or CRITICAL advisory in the production tree.'
+	echo 'pre-push [2/6]: no HIGH or CRITICAL advisory in the production tree.'
 fi
 
-echo "pre-push [3/7]: checking lint and formatting (yarn lint:check)…"
+echo "pre-push [3/6]: checking lint and formatting (yarn lint:check)…"
 
 if ! yarn lint:check; then
 	cat >&2 <<'MSG'
@@ -378,11 +375,11 @@ fi
 
 # Documentation only (ADR-032): the one way out before the gates that type, test and build.
 if [ -n "$DOCS_ONLY" ]; then
-	echo 'pre-push: gates 4 to 7 (types, coverage, mutation, Qodana) skipped: every pushed ref changes documentation only (root *.md, docs/**/*.md). Pushing.'
+	echo 'pre-push: gates 4 to 6 (types, coverage, mutation) skipped: every pushed ref changes documentation only (root *.md, docs/**/*.md). Pushing.'
 	exit 0
 fi
 
-echo "pre-push [4/7]: type-checking (yarn typecheck)…"
+echo "pre-push [4/6]: type-checking (yarn typecheck)…"
 
 if ! yarn typecheck; then
 	cat >&2 <<'MSG'
@@ -421,8 +418,7 @@ datastore_keys_missing() {
 }
 
 MISSING_KEYS="$(datastore_keys_missing)"
-# With Infisical set up, the suite's loader fetches them, or says why it cannot (ADR-041).
-if [ -n "$MISSING_KEYS" ] && ! node .githooks/gate-env.mjs --configured; then
+if [ -n "$MISSING_KEYS" ]; then
 	cat >&2 <<MSG
 
 ────────────────────────────────────────────────────────────────────────────
@@ -443,7 +439,7 @@ MSG
 	exit 1
 fi
 
-echo "pre-push [5/7]: enforcing 100% test coverage (yarn test:cov)…"
+echo "pre-push [5/6]: enforcing 100% test coverage (yarn test:cov)…"
 
 if ! yarn test:cov; then
 	cat >&2 <<'MSG'
@@ -451,7 +447,7 @@ if ! yarn test:cov; then
 ────────────────────────────────────────────────────────────────────────────
 PUSH BLOCKED — coverage is below 100%.
 
-Fix it (do NOT lower the thresholds in vitest.config.mts / qodana.yaml):
+Fix it (do NOT lower the thresholds in vitest.config.mts):
   1. Add the missing tests for the uncovered lines / branches / functions.
   2. If the uncovered code is unreachable or dead, delete it.
   3. This gate needs the Redis cluster and the PostgreSQL test database
@@ -464,7 +460,7 @@ MSG
 	exit 1
 fi
 
-echo "pre-push [6/7]: enforcing 100% mutation score (yarn test:mutation)…"
+echo "pre-push [6/6]: enforcing 100% mutation score (yarn test:mutation)…"
 
 if ! yarn test:mutation; then
 	cat >&2 <<'MSG'
@@ -491,121 +487,4 @@ MSG
 	exit 1
 fi
 
-# ---------------------------------------------------------------------------
-# Gate 7 — Qodana. It runs here as well as in pre-commit, for two reasons that
-# pre-commit structurally cannot cover.
-#
-# 1. `git merge --no-ff` never fires pre-commit. Git runs that hook for
-#    `git commit` only, so in the branch → commit → merge → push flow the merge
-#    commit — the one revision that actually reaches origin — is the single
-#    commit no pre-commit scan ever sees. Two individually clean branches can
-#    merge into a tree that is not.
-# 2. Qodana Cloud files every report under the branch it was produced on, and
-#    pre-commit always runs on the feature branch, before the commit exists. A
-#    repo gated only there can never produce a `main`-tagged report, so `main`
-#    is not offered as the cloud project's default branch and the "new problems"
-#    baseline has nothing stable to compare against. This hook runs after the
-#    merge, standing on main, which is exactly the revision the baseline wants.
-#
-# SKIP_TESTS=1: gate 5 has already written a current coverage/lcov.info, and
-# qodana.sh would otherwise re-run the whole suite with `|| true`, swallowing the
-# exit code. Reuse the report rather than pay for it twice.
-#
-# Bypass: `SKIP_QODANA=1 git push` (coverage and mutation still gate).
-# ---------------------------------------------------------------------------
-
-if [ -n "${SKIP_QODANA:-}" ]; then
-	echo 'pre-push: Qodana gate skipped — SKIP_QODANA is set.' >&2
-	exit 0
-fi
-
-# $1 = what is wrong, $2… = the command(s) that fix it. A missing prerequisite
-# blocks; it never warns and continues. A gate that steps aside when it cannot
-# run is not a gate, it is the hole this hook exists to close, reopened one
-# condition lower.
-push_block() {
-	local reason="$1"
-	shift
-	{
-		echo
-		echo '────────────────────────────────────────────────────────────────────────────'
-		echo "PUSH BLOCKED — $reason"
-		echo
-		echo 'Fix it with:'
-		echo
-		printf '    %s\n' "$@"
-		echo
-		echo 'Bypass once (coverage and mutation still gate): SKIP_QODANA=1 git push'
-		echo '────────────────────────────────────────────────────────────────────────────'
-	} >&2
-	exit 1
-}
-
-command -v qodana > /dev/null 2>&1 ||
-	push_block 'the qodana CLI is not in PATH.' \
-		'# install it, then push again:' \
-		'https://github.com/JetBrains/qodana-cli#installation'
-
-command -v docker > /dev/null 2>&1 ||
-	push_block 'docker not found in PATH — the CLI runs the linter in a container.' \
-		'# install Docker Engine, then push again:' \
-		'https://docs.docker.com/engine/install/'
-
-docker info > /dev/null 2>&1 ||
-	push_block 'docker daemon not reachable.' \
-		'sudo systemctl start docker'
-
-for required in qodana.yaml qodana.sh; do
-	[ -f "$required" ] ||
-		push_block "$required missing from the repo root." \
-			"git checkout $required"
-done
-
-# Track the image declared in qodana.yaml rather than hard-coding a tag here, so
-# bumping the version in one place cannot leave the hook scanning with an older
-# linter than the manual runs use.
-LINTER="$(grep -oE 'jetbrains/qodana-js:[0-9][0-9.]*' qodana.yaml | head -n 1 || true)"
-
-[ -n "$LINTER" ] ||
-	push_block "no 'jetbrains/qodana-js:<version>' image line found in qodana.yaml." \
-		'# restore the `image:` key, then push again:' \
-		'git checkout qodana.yaml'
-
-# The CLI would pull this itself. Blocking instead keeps a slow or unreachable
-# Docker Hub from turning into a failed push: one explicit pull per image bump,
-# versus a network flake on any push.
-docker image inspect "$LINTER" > /dev/null 2>&1 ||
-	push_block "linter image $LINTER not present locally." \
-		"docker pull $LINTER"
-
-# qodana.sh takes the token from Infisical only (parent ADR-055), and never prints it. Here: whether Infisical is set up.
-node .githooks/gate-env.mjs --configured ||
-	push_block "Infisical is not set up — QODANA_TOKEN comes from there only, and Qodana 2023.2+ refuses to start without one." \
-		'# set the INFISICAL_* settings in the workspace .env.shared (env.shared.example)'
-
-echo "pre-push [7/7]: enforcing the Qodana gate ($LINTER)…"
-
-if ! SKIP_TESTS=1 ./qodana.sh --results-dir .qodana/results; then
-	cat >&2 <<'MSG'
-
-────────────────────────────────────────────────────────────────────────────
-PUSH BLOCKED — Qodana failed.
-
-The gate lives in qodana.yaml: testCoverageThresholds 100 total / 100 fresh,
-plus the third-party license audit. The vulnerable-dependency inspection it also
-runs is the offline heuristic measured at zero — the real check is the
-trivy gate above.
-Findings are listed above, with a report link on qodana.cloud.
-
-Local SARIF: .qodana/results/qodana.sarif.json
-
-This exit code also covers infrastructure failures (daemon died mid-scan, out
-of disk). If the report shows no findings, it was not a finding.
-
-Bypass once (coverage and mutation still gate): SKIP_QODANA=1 git push
-────────────────────────────────────────────────────────────────────────────
-MSG
-	exit 1
-fi
-
-echo 'pre-push: Qodana clean. Pushing.'
+echo 'pre-push: every gate passed. Pushing.'

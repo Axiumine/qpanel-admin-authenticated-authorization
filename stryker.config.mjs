@@ -1,5 +1,3 @@
-import './test/support/gateEnv.mts'
-
 import { availableParallelism } from 'node:os'
 import process from 'node:process'
 

@@ -4,7 +4,7 @@ import { dirname, join, parse } from 'node:path'
 
 /**
  * The `.env` a linked worktree borrows: the one of the repository's main working tree, when the worktree has none of its own
- * (ADR-029 of the workspace). The rule is `.githooks/env-file.sh`, which the hooks and `qodana.sh` follow too; only a path comes
+ * (ADR-029 of the workspace). The rule is `.githooks/env-file.sh`, which the hooks follow too; only a path comes
  * back from it, never a value. Undefined everywhere else: in a main working tree, in a worktree with its own file and outside a
  * git checkout. The working tree is found by walking up from `from`, so Stryker's sandbox below it works.
  */

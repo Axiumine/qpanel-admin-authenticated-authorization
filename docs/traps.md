@@ -65,8 +65,8 @@ of the table. The tests add rows to `qpanel_test` and leave them; each uses a fa
 ⚠️ **`@axiumine/koa-utils` builds its Redis client from `process.env` the moment it is first imported.** `src/loadEnv.mts` is the first
 import of both entry points, and `test/support/setupEnv.mts` loads the same files before a test file's imports run.
 
-- **Running the service by hand** reads only the env files at and above the checkout. A linked worktree has no env file of its own: the hooks,
-  `qodana.sh` and the tests borrow the one of the repo's main working tree (`.githooks/env-file.sh`, `test/support/borrowedEnv.mts`; parent ADR-029),
+- **Running the service by hand** reads only the env files at and above the checkout. A linked worktree has no env file of its own: the hooks
+  and the tests borrow the one of the repo's main working tree (`.githooks/env-file.sh`, `test/support/borrowedEnv.mts`; parent ADR-029),
   but the service run by hand does not.
 
 ## Running the tests

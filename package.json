@@ -21,7 +21,6 @@
     "test:mutation": "rm -f reports/mutation/mutation.json && stryker run && node scripts/mutation-infra-check.mjs",
     "semgrep": "semgrep scan --metrics=off --disable-version-check --scan-unknown-extensions --config semgrep/ $(find src scripts test -type f \\( -name '*.mts' -o -name '*.cts' -o -name '*.ts' -o -name '*.mjs' -o -name '*.cjs' -o -name '*.js' \\))",
     "semgrep:ci": "semgrep scan --metrics=off --disable-version-check --scan-unknown-extensions --error --sarif --output semgrep.sarif --config semgrep/ $(find src scripts test -type f \\( -name '*.mts' -o -name '*.cts' -o -name '*.ts' -o -name '*.mjs' -o -name '*.cjs' -o -name '*.js' \\))",
-    "qodana": "./qodana.sh",
     "hooks:install": "git rev-parse --git-dir > /dev/null 2>&1 && git config core.hooksPath .githooks || true",
     "postinstall": "yarn run hooks:install"
   },
@@ -44,7 +43,6 @@
     "@axiumine/qpanel-db-setup": "^0.10.1",
     "@eslint/eslintrc": "^3.3.7",
     "@eslint/js": "^10.0.1",
-    "@infisical/sdk": "^5.3.1",
     "@stryker-mutator/core": "^10.1.1",
     "@stryker-mutator/vitest-runner": "^10.1.1",
     "@types/keygrip": "^1.0.6",

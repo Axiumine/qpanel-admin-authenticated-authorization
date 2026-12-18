@@ -107,7 +107,6 @@ service itself when it is started by hand: values already exported win). Print k
 | `SESSION_VERIFY_KEY` | `.env.shared`, optional | the public key of that signing key; when set and wrong, the service refuses to start |
 | `DATABASE_URL` | `.env.shared` | the **app** role of the environment (`qpanel_<env>_app`), never a migrator |
 | `DATABASE_URL_TEST` | `.env.shared` | tests only: `qpanel_test_app` on `qpanel_test` |
-| `QODANA_TOKEN` | Infisical only | the Qodana gate of the hooks; one project per repo (parent ADR-055) |
 
 PostgreSQL is needed for two things only: the `audit_event` insert and the `admin` read for the claims. Everything else is Redis.
 The service refuses to boot when a variable is missing (all of them are named at once, never a value), when `REDIS_KEY` names no
@@ -117,16 +116,14 @@ not the one that wrapped it), or when PostgreSQL does not answer.
 ### Infisical
 
 With the `INFISICAL_*` settings of the workspace's `env.shared.example`, `src/instrument.mts` then fills every variable
-above that is still unset, `NODE_ENV`, `DATABASE_URL_TEST` and `QODANA_TOKEN` excepted, from the folders `/shared` and
+above that is still unset, `NODE_ENV` and `DATABASE_URL_TEST` excepted, from the folders `/shared` and
 `/qpanel-admin-authenticated-authorization` of the Infisical project (`INFISICAL_SECRET_PATHS` names others). It runs in
 the preloaded module because koa-utils' Redis client reads the environment as `main.mts` imports it. What is already set
 wins, nothing else those folders hold reaches the process, and a load that fails stops the boot (`src/infisical.mts`,
 parent ADR-040).
 
-The tests ask Infisical only for a value that neither the shell nor an env file holds (the test settings,
-`DATABASE_URL_TEST`, `REDIS_*`); the Qodana gate takes `QODANA_TOKEN` from Infisical alone, whatever the shell or an env file
-holds. Both read the same two folders, which must both exist, with the official SDK, `@infisical/sdk`
-(`.githooks/gate-env.mjs`, parent ADR-055). Only names are printed. CI has no `INFISICAL_*` setting and never asks.
+The hooks and the tests never ask Infisical: they read the shell and the env files alone (the test settings,
+`DATABASE_URL_TEST`, `REDIS_*`). CI has no `INFISICAL_*` setting and never asks.
 
 ## Error reporting
 
@@ -183,8 +180,8 @@ test:mutation` (Stryker, break at 100) is run by `pre-push` and CI, never by han
   service is not involved and the `admin` row is never written. The audit rows the tests write stay: the app role cannot delete
   them, and each test uses a family id of its own.
 
-Hooks: `.githooks/` (secret guard, lint, types, coverage, Qodana, semgrep, trivy, mutation). CI: `.github/workflows/gates.yml` on
-the self-hosted runners.
+Hooks: `.githooks/` (secret guard, lint, types, coverage, semgrep, trivy, mutation). CI: `.github/workflows/gates.yml` on
+the self-hosted runners. Qodana runs once per release in CI (parent ADR-057); there is no local Qodana gate.
 
 A documentation-only change (a root `*.md` or a `docs/**/*.md`, added or edited) skips the slow gates: `pre-push` and CI run semgrep,
 trivy and lint only (workspace ADR-032, `.githooks/docs-only.sh`). Anything else runs every gate.

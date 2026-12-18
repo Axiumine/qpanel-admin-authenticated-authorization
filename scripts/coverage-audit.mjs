@@ -85,8 +85,7 @@ const stripComments = (src) => {
 const coverageArray = (src, key) => {
   const block = src.slice(src.search(/\bcoverage\s*:\s*\{/))
   // Lazy `[\s\S]*?` up to the first `]`, and that closing `]` is deliberately NOT escaped:
-  // outside a character class the escape is redundant, and Qodana's RegExpRedundantEscape is a
-  // High that fails the commit over it. The opening `\\[` does have to stay escaped.
+  // outside a character class the escape is redundant. The opening `\\[` does have to stay escaped.
   const m = block.match(new RegExp(`\\b${key}\\s*:\\s*\\[([\\s\\S]*?)]`))
   if (!m) return null
   return [...m[1].matchAll(/'([^']*)'|"([^"]*)"/g)].map((s) => s[1] ?? s[2])
