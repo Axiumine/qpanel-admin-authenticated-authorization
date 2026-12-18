@@ -443,7 +443,8 @@ jobs:
   qodana:
     name: qodana
     needs: gates
-    if: ${{ success() && startsWith(github.ref, 'refs/tags/v') }}
+    # Not `success()`: it is false when a job earlier in the chain was skipped, and `approval` is skipped on a tag.
+    if: ${{ !cancelled() && needs.gates.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 60
     permissions:
@@ -499,10 +500,16 @@ jobs:
           INFISICAL_IDENTITY_ID: ${{ vars.INFISICAL_IDENTITY_ID }}
           INFISICAL_PROJECT_ID: ${{ vars.INFISICAL_PROJECT_ID }}
           INFISICAL_ENVIRONMENT: ${{ vars.INFISICAL_ENVIRONMENT }}
+          # The runner's home is read-only: the CLI keeps its cache and config under the job's temp folder.
+          XDG_CACHE_HOME: ${{ runner.temp }}/xdg-cache
+          XDG_CONFIG_HOME: ${{ runner.temp }}/xdg-config
           REPOSITORY_FOLDER: /qpanel-admin-authenticated-authorization
         run: |
           set -euo pipefail
           QODANA_TOKEN="$(python3 -I .github/tools/read-infisical-secret.py QODANA_TOKEN)"
           echo "::add-mask::$QODANA_TOKEN"
           export QODANA_TOKEN
-          qodana scan --run-promo true --coverage-dir coverage --results-dir "$RUNNER_TEMP/qodana-results"
+          # `--user 0:0`: the Docker of the runner is rootless, so root in the container is the runner's own user; the default
+          # (uid and gid of the runner, inside the container) could not write the runner's files.
+          qodana scan --run-promo true --coverage-dir coverage --user 0:0 \
+            --results-dir "$RUNNER_TEMP/qodana-results" --cache-dir "$RUNNER_TEMP/qodana-cache"
