@@ -94,17 +94,36 @@ describe('startSentry', () => {
 
     startSentry({ DSN, NODE_ENV: 'staging' }, sentry as unknown as SentryApi)
 
-    expect(sentry.httpIntegration).toHaveBeenCalledExactlyOnceWith({ maxIncomingRequestBodySize: 'none' })
+    expect(sentry.httpIntegration).toHaveBeenCalledExactlyOnceWith({
+      maxIncomingRequestBodySize: 'none',
+      trackIncomingRequestsAsSessions: false
+    })
     expect(sentry.onUnhandledRejectionIntegration).toHaveBeenCalledExactlyOnceWith({ mode: 'none' })
     expect(sentry.init).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         dsn: DSN,
         environment: 'staging',
-        integrations: [{ name: 'Http' }, { name: 'OnUnhandledRejection' }],
+        integrations: expect.any(Function),
         enableLogs: false,
         enableMetrics: false
       })
     )
+  })
+
+  it('keeps the shared integrations and the silent rejection handler, and drops the process session of the SDK', () => {
+    const sentry = fakeSentry()
+
+    startSentry({ DSN, NODE_ENV: 'staging' }, sentry as unknown as SentryApi)
+
+    const [[options]] = sentry.init.mock.calls as unknown as [
+      [{ integrations: (defaults: { name: string }[]) => { name: string }[] }]
+    ]
+
+    expect(options.integrations([{ name: 'ProcessSession' }, { name: 'Console' }])).toStrictEqual([
+      { name: 'Console' },
+      { name: 'Http' },
+      { name: 'OnUnhandledRejection' }
+    ])
   })
 })
 
@@ -172,6 +191,8 @@ describe('with the real SDK', () => {
 
   beforeAll(() => {
     vi.stubEnv('SENTRY_TRACES_SAMPLE_RATE', '1')
+    // A release in the environment (a CI run has `GITHUB_SHA`) is what makes the SDK count every request as a session.
+    vi.stubEnv('SENTRY_RELEASE', 'a-release-the-environment-names')
     consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
   })

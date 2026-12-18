@@ -43,7 +43,11 @@ export type SentryApi = Pick<typeof Sentry, 'init' | 'httpIntegration' | 'onUnha
  * handlers alone, a `DSN` would leave a rejection swallowed.
  */
 export function startSentry(env: NodeJS.ProcessEnv, sentry: SentryApi): void {
-  const options = buildSentryOptions({ dsn: env['DSN'], environment: env['NODE_ENV'] }, sentry.httpIntegration)
+  // TODO(common): `buildSentryOptions` should switch sessions off itself. A release in the environment (`SENTRY_RELEASE`, or `GITHUB_SHA` in CI)
+  // makes the SDK count every request as a session and open one for the process, and send both: not an error, and not what ADR-028 allows.
+  const options = buildSentryOptions({ dsn: env['DSN'], environment: env['NODE_ENV'] }, (httpOptions) =>
+    sentry.httpIntegration({ ...httpOptions, trackIncomingRequestsAsSessions: false })
+  )
 
   if (options === undefined) return
 
@@ -51,7 +55,11 @@ export function startSentry(env: NodeJS.ProcessEnv, sentry: SentryApi): void {
 
   sentry.init({
     ...options,
-    integrations: [...options.integrations, quietRejections],
+    integrations: (defaults) => [
+      ...defaults.filter(({ name }) => name !== 'ProcessSession'),
+      ...options.integrations,
+      quietRejections
+    ],
     beforeSend: (event) => options.beforeSend(withholdText(event)),
     // No tracing: `SENTRY_TRACES_SAMPLE_RATE` alone would turn it on, and `withholdText` never reads a transaction.
     beforeSendTransaction: () => null
