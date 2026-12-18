@@ -6,7 +6,7 @@
 # working tree, nothing changes. Nothing is copied, linked or created, and no file is opened here: paths are worked
 # out and a path is printed, never a line of a file.
 #
-#   . .githooks/env-file.sh                  # the hooks and qodana.sh
+#   . .githooks/env-file.sh                  # the hooks
 #   qpanel_env_file .env [working tree]      #   always prints a path, which may not exist
 #
 #   bash .githooks/env-file.sh <working tree>   # a reader that is not a shell (test/support): prints the borrowed

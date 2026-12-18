@@ -5,7 +5,7 @@
 version: '1.0'
 
 # Full Ultimate inspection set: code quality + SAST / taint dataflow.
-# Ultimate & Ultimate Plus features unlock via QODANA_TOKEN (this repo's env file, run via ./qodana.sh).
+# Ultimate & Ultimate Plus features unlock via QODANA_TOKEN, which the CI run supplies.
 profile:
   name: qodana.recommended
 
@@ -44,8 +44,8 @@ licenseRules:
 # new problems" and still exits 0 unless something under failureConditions says otherwise. critical/high
 # only — moderate stays advisory.
 #
-# The lcov it reads comes from `yarn test:cov` — qodana.sh runs it, or reuses the report the calling hook
-# just wrote when SKIP_TESTS=1. Never lower a threshold: a commit that needs a lower one needs a test.
+# The lcov it reads comes from `yarn test:cov` in the gates job of the release, kept as an artifact for this scan.
+# Never lower a threshold: a commit that needs a lower one needs a test.
 failureConditions:
   severityThresholds:
     critical: 0

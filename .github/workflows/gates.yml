@@ -49,6 +49,7 @@ name: Gates
 on:
   push:
     branches: ['main']
+    tags: ['v*']
   pull_request:
     branches: ['main']
 
@@ -396,6 +397,16 @@ jobs:
         if: steps.docs.outputs.docs_only != 'true' && steps.scripts.outputs.coverage == 'full'
         run: yarn test:cov
 
+      # The coverage report goes to the Qodana job of a release (parent ADR-057). An lcov file holds paths and hit counts, no secret.
+      - name: Keep the coverage report for Qodana
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && hashFiles('coverage/lcov.info') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-lcov
+          path: coverage/lcov.info
+          retention-days: 7
+          if-no-files-found: error
+
       # A package whose integration suite needs a datastore, and not a lowered threshold — a
       # different gate, named as such. The coverage threshold is untouched and the hook still
       # enforces it.
@@ -421,3 +432,77 @@ jobs:
           if [ -n "${REDIS_CI_PREFIX:-}" ]; then
             docker rm -f "$REDIS_CI_PREFIX" > /dev/null 2>&1 || true
           fi
+
+  # ---------------------------------------------------------------------------------------
+  # Qodana runs once per release, here, and nowhere else (parent ADR-057): inspections, SAST, license audit and the coverage
+  # thresholds of qodana.yaml. A tag `v*` reaches it after the gates. A separate job, because it holds the `id-token`: it runs no
+  # package code (no test, no script: `yarn install` runs none), so a dependency cannot ask for the token. QODANA_TOKEN is read
+  # from the owner's Infisical with the job's GitHub OIDC token, as the project's machine identity (read-only on `dev`), whose
+  # trust names the tags of the repositories of this organization. The coverage report is the one the gates job made.
+  # ---------------------------------------------------------------------------------------
+  qodana:
+    name: qodana
+    needs: gates
+    if: ${{ success() && startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The whole history: the documentation-only decision compares this commit with an older one.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Install corepack
+        run: |
+          cp .github/tools/package.json .github/tools/package-lock.json "$RUNNER_TEMP/"
+          npm ci --prefix "$RUNNER_TEMP" --ignore-scripts --no-audit --no-fund
+          mkdir -p "$RUNNER_TEMP/bin"
+          "$RUNNER_TEMP/node_modules/.bin/corepack" enable --install-directory "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Install dependencies
+        run: yarn install --immutable
+
+      - name: Fetch the coverage report of the gates
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage-lcov
+          path: coverage
+
+      # The CLI, pinned by version and SHA-256, the same version the owner ran by hand before this gate moved here.
+      - name: Install the Qodana CLI
+        run: |
+          set -euo pipefail
+          version='v2026.3.3'
+          sha256='ff11e085677c62441c70f52d40537f2ec30f3c53786debc3ae71f8f1921bfbaf'
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/qodana.tar.gz" "https://github.com/JetBrains/qodana-cli/releases/download/$version/qodana_linux_x86_64.tar.gz"
+          echo "$sha256  $RUNNER_TEMP/qodana.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/qodana.tar.gz" -C "$RUNNER_TEMP/bin" qodana
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      # The Infisical settings are on this step alone: nothing that ran before it could see them.
+      - name: Scan with Qodana
+        env:
+          INFISICAL_URL: ${{ secrets.INFISICAL_URL }}
+          INFISICAL_CA_CERTS: ${{ secrets.INFISICAL_CA_CERTS }}
+          INFISICAL_IDENTITY_ID: ${{ vars.INFISICAL_IDENTITY_ID }}
+          INFISICAL_PROJECT_ID: ${{ vars.INFISICAL_PROJECT_ID }}
+          INFISICAL_ENVIRONMENT: ${{ vars.INFISICAL_ENVIRONMENT }}
+          REPOSITORY_FOLDER: /qpanel-admin-authenticated-authorization
+        run: |
+          set -euo pipefail
+          QODANA_TOKEN="$(python3 -I .github/tools/read-infisical-secret.py QODANA_TOKEN)"
+          echo "::add-mask::$QODANA_TOKEN"
+          export QODANA_TOKEN
+          qodana scan --run-promo true --coverage-dir coverage --results-dir "$RUNNER_TEMP/qodana-results"
