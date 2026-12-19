@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { inspectReport, main, REPORT_PATH } from '../../scripts/mutation-infra.mjs'
 import stryker from '../../stryker.config.mjs'
@@ -256,5 +256,48 @@ describe('the gate', () => {
     expect(scripts['test:mutation']).toBe(`rm -f ${REPORT_PATH} && stryker run && node scripts/mutation-infra-check.mjs`)
     expect(stryker.reporters).toContain('json')
     expect(stryker.jsonReporter).toEqual({ fileName: REPORT_PATH })
+  })
+})
+
+describe('the number of Stryker workers', () => {
+  /** The config as it reads this environment and this many cores: it is evaluated when it is imported. */
+  async function workers(cores: number, env: Record<string, string>): Promise<number> {
+    vi.resetModules()
+    vi.doMock('node:os', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('node:os')>()),
+      availableParallelism: () => cores
+    }))
+
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value)
+
+    const { default: config } = (await import('../../stryker.config.mjs')) as { default: { concurrency: number } }
+
+    return config.concurrency
+  }
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.doUnmock('node:os')
+    vi.resetModules()
+  })
+
+  it('is what the app role of a workstation admits, and leaves four cores alone', async () => {
+    await expect(workers(32, { CI: '', MUTATION_ROLE_CONNECTION_LIMIT: '' })).resolves.toBe(4)
+    await expect(workers(6, { CI: '', MUTATION_ROLE_CONNECTION_LIMIT: '' })).resolves.toBe(2)
+  })
+
+  it('is what the app role admits on CI when the job did not raise its limit', async () => {
+    await expect(workers(32, { CI: 'true', MUTATION_ROLE_CONNECTION_LIMIT: '' })).resolves.toBe(5)
+  })
+
+  it('is one a core on CI once the job raised the limit to 6 connections a worker and 8 spare', async () => {
+    await expect(workers(32, { CI: 'true', MUTATION_ROLE_CONNECTION_LIMIT: String(32 * 6 + 8) })).resolves.toBe(32)
+    await expect(workers(8, { CI: 'true', MUTATION_ROLE_CONNECTION_LIMIT: String(32 * 6 + 8) })).resolves.toBe(8)
+  })
+
+  it('never goes beyond what the raised limit admits, and reads nothing but a positive number', async () => {
+    await expect(workers(32, { CI: 'true', MUTATION_ROLE_CONNECTION_LIMIT: String(16 * 6 + 8) })).resolves.toBe(16)
+    await expect(workers(32, { CI: 'true', MUTATION_ROLE_CONNECTION_LIMIT: 'many' })).resolves.toBe(5)
+    await expect(workers(32, { CI: 'true', MUTATION_ROLE_CONNECTION_LIMIT: '-5' })).resolves.toBe(5)
   })
 })
