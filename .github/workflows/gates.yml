@@ -106,8 +106,10 @@ jobs:
           POSTGRES_PASSWORD: throwaway-postgres-superuser
         # A container port with no host port publishes to a random free one, so two jobs on one runner host never collide. It is
         # read back as job.services.postgres.ports['5432'].
+        # Bound to the loopback address of the runner host, so no other machine can reach the throwaway superuser (S-36); the host port
+        # is still a random free one.
         ports:
-          - 5432
+          - 127.0.0.1::5432
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s
