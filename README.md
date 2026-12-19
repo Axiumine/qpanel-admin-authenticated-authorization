@@ -207,8 +207,9 @@ score honest:
   (`test/support/postgres.mts`) and the pool of a service a test starts beside it 3 (`DB_POOL_SIZE`). No test takes a lock.
 - **Workers from the connection budget.** The app role may hold 40 connections (`sql/bootstrap.sql` of `qpanel-db-setup`), shared
   by every suite on the database. Spare: 16 on a workstation, for the other repositories' suites, and 8 on CI, whose database
-  belongs to the job. That is **4 workers on a workstation and 5 on CI**, fewer on a machine short of cores
-  (`stryker.config.mjs`).
+  belongs to the job. That is **4 workers on a workstation**. On CI the database is the job's own: `gates.yml` raises the role's limit and the server's
+  `max_connections` to 6 connections a worker plus 8 spare for every core of the runner, and tells `stryker.config.mjs`
+  (`MUTATION_ROLE_CONNECTION_LIMIT`): **one worker per core**. A machine short of cores gets fewer.
 - **`scripts/mutation-infra-check.mjs`** runs after Stryker, on `reports/mutation/mutation.json`. It fails the gate when a killed
   or runtime-error mutant died of the infrastructure: too many connections or no slot left, a statement or lock timeout, a server
   starting or stopping, or a connection lost or refused (PostgreSQL's messages in English and in Italian, Redis's and Node's). It

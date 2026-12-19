@@ -2,15 +2,18 @@ import { availableParallelism } from 'node:os'
 import process from 'node:process'
 
 // Every worker holds connections of its own to one database, and the app role may hold only so many: the limit is
-// `CONNECTION LIMIT` of `qpanel_<env>_app` in qpanel-db-setup's `sql/bootstrap.sql`, shared by every suite on that database.
-const APP_ROLE_CONNECTION_LIMIT = 40
+// `CONNECTION LIMIT` of `qpanel_<env>_app` in qpanel-db-setup's `sql/bootstrap.sql`, shared by every suite on that database: 40.
+// On CI the database belongs to the job, and gates.yml raises the role's limit and the server's `max_connections` to what the
+// cores of the runner need (6 connections a worker and 8 spare), then hands the figure to this file. Nothing else raises it.
+const RAISED_ROLE_CONNECTION_LIMIT = Number.parseInt(process.env.MUTATION_ROLE_CONNECTION_LIMIT ?? '', 10)
+const APP_ROLE_CONNECTION_LIMIT = RAISED_ROLE_CONNECTION_LIMIT > 0 ? RAISED_ROLE_CONNECTION_LIMIT : 40
 // The most one worker can hold at once (it runs one test file, one test, at a time): the pool of the test file (3,
 // `openTestDatabase`) and the pool of the service a test starts beside it (3, DB_POOL_SIZE). No test takes a lock.
 const CONNECTIONS_PER_WORKER = 3 + 3
 // Left free. A workstation's `qpanel_test` is shared with the other repositories' suites, and 16 is two of them at their
 // worst. On CI the database belongs to the job: the spare is for the sessions of killed workers the server still holds.
 const SPARE_CONNECTIONS = process.env.CI ? 8 : 16
-// 4 on a workstation, 5 on CI.
+// 4 on a workstation, 5 on CI that did not raise the limit, one a core on CI that did (gates.yml).
 const WORKERS_THE_DATABASE_ADMITS = Math.floor((APP_ROLE_CONNECTION_LIMIT - SPARE_CONNECTIONS) / CONNECTIONS_PER_WORKER)
 // The cores to leave alone, so a workstation stays usable. A CI runner is dedicated to the job.
 const SPARE_CORES = process.env.CI ? 0 : 4

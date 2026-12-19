@@ -104,8 +104,8 @@ jobs:
         image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         env:
           POSTGRES_PASSWORD: throwaway-postgres-superuser
-        # A container port with no host port publishes to a random free one, so two jobs on one runner host never collide. It is
-        # read back as job.services.postgres.ports['5432'].
+        # A container port with no host port publishes to a random free one, so two jobs on one runner host never collide. The port
+        # is read back with `docker port` after the restart of the step that raises the connection limits.
         # Bound to the loopback address of the runner host, so no other machine can reach the throwaway superuser (S-36); the host port
         # is still a random free one.
         ports:
@@ -202,14 +202,52 @@ jobs:
           -v migrator_password="$CI_MIGRATOR_PASSWORD" -v app_password="$CI_APP_PASSWORD"
           -f - < node_modules/@axiumine/qpanel-db-setup/sql/bootstrap.sql
 
+      # Stryker runs one worker for every core of the runner (stryker.config.mjs), and a worker holds up to 6 connections of the app
+      # role. The role's CONNECTION LIMIT of 40 is the production figure of sql/bootstrap.sql, and the container's `max_connections`
+      # is 100. Both belong to this job's throwaway database, so they are raised here to 6 connections a core and 8 spare for the
+      # role, and 24 more for the server (3 are reserved for the superuser; the rest is for the migrator and the checks).
+      # `max_connections` needs a restart: the container is restarted and the port it publishes is read again, because the steps
+      # below build their URLs from it. The figure goes to stryker.config.mjs.
+      - name: Raise the connection limits of the throwaway PostgreSQL, one Stryker worker for every core
+        if: steps.docs.outputs.docs_only != 'true' && steps.scaffold.outputs.present == 'true'
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          cores="$(nproc)"
+          limit=$((cores * 6 + 8))
+          server=$((limit + 24))
+          pg() { docker exec -i "$PG_CONTAINER" psql -U postgres -v ON_ERROR_STOP=1 -XqAt "$@"; }
+          pg -c "ALTER SYSTEM SET max_connections = $server"
+          docker restart "$PG_CONTAINER" > /dev/null
+          for attempt in $(seq 1 60); do
+            if docker exec "$PG_CONTAINER" pg_isready -U postgres -q; then
+              break
+            fi
+            if [ "$attempt" = 60 ]; then
+              echo 'PostgreSQL did not answer after the restart' >&2
+              exit 1
+            fi
+            sleep 1
+          done
+          pg -c "ALTER ROLE qpanel_test_app CONNECTION LIMIT $limit"
+          if [ "$(pg -c 'SHOW max_connections')" != "$server" ]; then
+            echo 'max_connections is not what was set' >&2
+            exit 1
+          fi
+          port="$(docker port "$PG_CONTAINER" 5432/tcp | head -n 1 | sed 's/.*://')"
+          {
+            echo "PG_HOST_PORT=$port"
+            echo "MUTATION_ROLE_CONNECTION_LIMIT=$limit"
+          } >> "$GITHUB_ENV"
+          echo "cores $cores, role limit $limit, max_connections $server, port read again"
+
       # The app role's URL of the throwaway PostgreSQL, for every step below: the integration tests and Stryker read it from the
       # environment. The password is the job's own throwaway one, and the published port is only known here.
       - name: Point the tests at the throwaway PostgreSQL
         if: steps.docs.outputs.docs_only != 'true' && steps.scaffold.outputs.present == 'true'
-        env:
-          PG_PORT: ${{ job.services.postgres.ports['5432'] }}
         run: |
-          echo "DATABASE_URL_TEST=postgresql://qpanel_test_app:${CI_APP_PASSWORD}@127.0.0.1:${PG_PORT}/qpanel_test?sslmode=disable" >> "$GITHUB_ENV"
+          echo "DATABASE_URL_TEST=postgresql://qpanel_test_app:${CI_APP_PASSWORD}@127.0.0.1:${PG_HOST_PORT:?}/qpanel_test?sslmode=disable" >> "$GITHUB_ENV"
 
       # Every migration, as the test migrator: the bin finds them inside the installed package, not under this checkout. The
       # migrator's URL is set on this step alone, so nothing after it, the tests included, ever holds a migrator (as on the
@@ -217,7 +255,7 @@ jobs:
       - name: Apply the migrations (qpanel-db-setup migrate up --test)
         if: steps.docs.outputs.docs_only != 'true' && steps.scaffold.outputs.present == 'true'
         env:
-          DATABASE_MIGRATOR_URL_TEST: postgresql://qpanel_test_migrator:${{ env.CI_MIGRATOR_PASSWORD }}@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/qpanel_test?sslmode=disable
+          DATABASE_MIGRATOR_URL_TEST: postgresql://qpanel_test_migrator:${{ env.CI_MIGRATOR_PASSWORD }}@127.0.0.1:${{ env.PG_HOST_PORT }}/qpanel_test?sslmode=disable
         run: yarn qpanel-db-setup migrate up --test
 
       # ---------------------------------------------------------------------------------------
