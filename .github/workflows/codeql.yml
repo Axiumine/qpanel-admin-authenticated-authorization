@@ -14,8 +14,8 @@
 # `if: ${{ !github.event.repository.private }}` and starts working by itself the day the
 # repository is made public.
 #
-# ⚠️ Every job of every workflow runs on the owner's self-hosted runners and never on a
-# GitHub-hosted image: `runs-on: [self-hosted, Linux, X64]`.
+# ⚠️ This job runs on the org runner `app1`: `runs-on: [app1, codeql]`. A pull request from a fork runs it on `ubuntu-24.04`
+# instead, to keep a fork's code off `app1` (parent ADR-059). The jobs of the other workflows keep their own runners.
 #
 # ⚠️ Pinned to commit SHAs: a tag is mutable.
 #
@@ -36,7 +36,7 @@ jobs:
   analyze:
     name: Analyze JavaScript and TypeScript
     if: ${{ !github.event.repository.private }}
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: ${{ github.event.pull_request.head.repo.fork && fromJSON('["ubuntu-24.04"]') || fromJSON('["app1","codeql"]') }}
     permissions:
       security-events: write
       contents: read

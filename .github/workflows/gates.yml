@@ -1,8 +1,9 @@
 # The gates of this package, run on GitHub — the second caller of the gates the
 # .githooks/ hooks run locally: the same commands, on a second machine.
 #
-# ⚠️ Every job of every workflow runs on the owner's self-hosted runners and never on a
-# GitHub-hosted image: `runs-on: [self-hosted, Linux, X64]`. The runners never use the
+# ⚠️ Every job but `approval` runs on the owner's self-hosted runners and never on a GitHub-hosted image:
+# `runs-on: [self-hosted, Linux, X64]`. `approval` only echoes: it runs on the org runner `app1`, and on
+# `ubuntu-24.04` for a pull request from a fork (parent ADR-059). The runners never use the
 # LAN: they install straight from npmjs.org, with no token: every qPanel package is public
 # (parent ADR-045, ADR-048). This file references no secret.
 #
@@ -73,7 +74,7 @@ jobs:
     # Only what comes from outside waits for the owner (parent ADR-058): a pull request from a fork, and Dependabot's. One from a branch of
     # this repository is by someone with write access, the owner or the assistant.
     if: github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]')
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: ${{ github.event.pull_request.head.repo.fork && fromJSON('["ubuntu-24.04"]') || fromJSON('["app1"]') }}
     environment: pr-approval
     timeout-minutes: 5
     steps:
