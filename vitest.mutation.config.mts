@@ -2,11 +2,10 @@ import { createRequire } from 'node:module'
 
 import { defineConfig } from 'vitest/config'
 
-// ⚠️ `graphql` must be the one file Node loads, in the sources, in the tests and in every dependency. It ships a CommonJS build
-// (`main`, index.js) and an ES one (`module`, index.mjs): Vite resolves the ES one for the code it transforms, while
-// `@axiumine/koa-utils` and Apollo Server, loaded by Node, get the CommonJS one. Two copies of `GraphQLError`, and an `instanceof`
-// across them is false: a cookie error thrown by koa-utils would no longer be a `GraphQLError` to this service, in the tests only,
-// because production runs under Node alone and has the one copy. Aliasing to what Node resolves makes the tests run what production runs.
+// ⚠️ `graphql` must be one copy under vitest. graphql 17 ships a production build and a development one (`__dev__/`): vite
+// takes the development one for the code it transforms, while Apollo and koa-utils, which Node loads, get the production one.
+// Two copies of `GraphQLError` follow, and graphql refuses a schema built by one and served by the other. Aliasing the bare
+// name to the file Node resolves gives every importer the same copy. Plain Node has one copy: this is for vitest only.
 const graphql = createRequire(import.meta.url).resolve('graphql')
 
 // The config Stryker runs the suite under: the normal one minus the coverage block. Stryker drives its own per-test coverage

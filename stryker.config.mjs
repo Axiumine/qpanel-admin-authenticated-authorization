@@ -39,7 +39,7 @@ export default {
    */
   concurrency: Math.max(1, Math.min(WORKERS_THE_DATABASE_ADMITS, availableParallelism() - SPARE_CORES)),
   timeoutMS: 120000,
-  // Mutation score is a push gate: `break` fails the run (exit 1) below this score, which is what .githooks/pre-push keys off.
+  // Mutation score is a release gate (CI, on a `v*` tag): `break` fails the run (exit 1) below this score.
   // Never lower it to make a run pass: add the missing assertion.
   thresholds: { high: 100, low: 95, break: 100 },
   /**

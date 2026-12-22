@@ -113,9 +113,8 @@ from `scripts/mutation-infra.mjs` to get a push through.
 
 ## Dependencies, CI and gates
 
-- **`package.json` has one `resolutions` entry**: Apollo Server 5.5.2 declares `@graphql-tools/utils` as `>=12.0.0 <12.0.2`, a range that
-  excludes the release fixing CVE-2026-114604 (a HIGH, which blocks `pre-push`'s trivy gate). The entry points that one range at
-  `^12.1.0`, which the rest of the tree already uses. Drop it when an Apollo release lifts its cap.
+- **`@as-integrations/koa` 3.0.0 still names Apollo Server 5 as its peer**, so `yarn install` warns. It runs on Apollo Server 6 and
+  the HTTP tests cover it; do not pin Apollo back for the warning.
 - **CI builds `qpanel_test` from `@axiumine/qpanel-db-setup`**, a devDependency: its `sql/bootstrap.sql`, then `yarn qpanel-db-setup migrate up --test` (README, §CI). A new migration reaches this repo's CI by a release of that package and a range bump here. Never
   copy a table or a role into this repo, and never give the tests a migrator URL: the job sets it on the migrate step alone.
 - **`qodana.yaml` allows `AGPL-3.0-or-later`** for `@axiumine/qpanel-common`, `@axiumine/qpanel-db-setup` and
