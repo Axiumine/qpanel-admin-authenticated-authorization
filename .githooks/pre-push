@@ -22,7 +22,7 @@
 # prints, which is never what went wrong.
 #
 # A documentation-only push runs gates 1 to 3 alone (ADR-032 of the workspace, .githooks/docs-only.sh): a change
-# to nothing but a root *.md or a docs/**/*.md changes nothing the type gate read.
+# to nothing but a root *.md or a docs/**/*.md changes nothing the type gate reads.
 #
 # Pre-scaffold: while the repo has no package.json there is nothing to gate, and the hook
 # says so and pushes. Once package.json exists every gate is mandatory.
@@ -161,14 +161,13 @@ MSG
 fi
 
 # ---------------------------------------------------------------------------
-# Gate 1 — Semgrep (SAST). Coverage and mutation ask whether the code is tested;
-# this one asks whether it is safe. Deliberately push-only, like mutation: a hook
-# paid per commit is a hook that gets bypassed out of habit. Push is the layer
-# that matters anyway — it is the only one that ever sees a merge commit.
+# Gate 1 — Semgrep (SAST). The tests in CI ask whether the code is tested;
+# this one asks whether it is safe. Deliberately push-only: a hook paid per commit
+# is a hook that gets bypassed out of habit. Push is the layer that matters anyway —
+# it is the only one that ever sees a merge commit.
 #
-# It runs FIRST because it is by far the cheapest of the five (~3 s against the
-# minutes the rest take together), so a rule violation is reported in seconds
-# rather than after a full coverage + mutation run.
+# It runs FIRST because it is by far the cheapest of the four, so a rule violation is
+# reported in seconds.
 #
 # `semgrep:ci` is the --error variant of `yarn semgrep`: exit 1 on any finding,
 # plus a SARIF at semgrep.sarif (gitignored). It runs the NATIVE semgrep binary —
@@ -376,7 +375,7 @@ fi
 
 # Documentation only (ADR-032): the one way out before the gates that type, test and build.
 if [ -n "$DOCS_ONLY" ]; then
-	echo 'pre-push: type gate (types, coverage, mutation) skipped: every pushed ref changes documentation only (root *.md, docs/**/*.md). Pushing.'
+	echo 'pre-push: type gate skipped: every pushed ref changes documentation only (root *.md, docs/**/*.md). Pushing.'
 	exit 0
 fi
 

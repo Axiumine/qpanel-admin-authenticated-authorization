@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# pre-commit — secret guard, then the lint, type and coverage quality gates.
+# pre-commit — secret guard, then lint and formatting.
 #
 # Installed as a per-repo copy (not a symlink: nothing else can move out from
-# under it). Six independent checks, cheapest first — check 0 reads the
-# working tree, checks 1-5 the staged index:
+# under it). Four independent checks, cheapest first — check 0 reads the
+# working tree, checks 1-3 the staged index:
 #   0. a working-tree env line the parsers here disagree on -> block
 #   1. staged PATH looks like a secret file             -> block
 #   2. staged ADDED LINES contain a high-entropy secret -> block
 #   3. eslint or prettier is not clean                  -> block  (see below)
-#   4. types — yarn typecheck                           -> block  (see below)
-#   5. coverage < 100%                                  -> block  (see below)
+#
+# Soft hooks (owner, 2026-12-22): no types and no tests here. The types run in pre-push, the tests with 100% coverage in CI on
+# every pull request and on main, mutation testing and Qodana in CI on a `v*` tag only.
 #
 # Patterns are deliberately narrow enough that the committed `env.example` /
 # `env.shared.example` placeholder templates pass, and a line that is a
@@ -336,38 +337,18 @@ if [ ! -f package.json ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# Gates 3, 4 and 5 — lint, then types, then 100% coverage. Same bars as CI, before
-# the commit instead of after the push.
+# Gate 3 — lint and formatting, the same bar as CI, before the commit instead of after the push.
 #
-# Lint is first of the three: it is by far the cheapest, and a reformat is the
-# one failure the other two cannot see. `yarn lint` would rewrite the file
-# anyway, so a commit that skips the check lands source that the next lint run
-# immediately changes — and the check covers the whole tree, configs and tests
-# included, not just src/.
-#
-# Thresholds live elsewhere and this hook never softens them: vitest.config.mts
-# (`thresholds: { 100: true }`). The hook only decides *when* they run.
-#
-# Coverage is the 100% gate, and it runs here as well as in .githooks/pre-push, so
-# that a gap is found at the commit rather than at the push.
-#
-# `yarn test:mutation` is NOT run here — it is the slowest of the pre-push gates
-# and that hook already enforces it.
+# `yarn lint` would rewrite the file anyway, so a commit that skips the check lands source that the next lint run
+# immediately changes — and the check covers the whole tree, configs and tests included, not just src/.
 #
 # Qodana runs once per release in CI (parent ADR-057); there is no local Qodana gate.
-#
-# Caveat, same as every test-running hook: the suite sees the working tree, not
-# the staged snapshot. With unstaged edits in flight, what is tested is not
-# exactly what is committed. Stashing inside a hook risks losing work when the
-# hook fails, so it is left alone.
 #
 # Bypass: `git commit --no-verify` (whole hook).
 # ---------------------------------------------------------------------------
 
-# Only these can move a verdict: sources and tests (coverage), the dependency
-# manifests, the test/lint configs, and the hooks themselves. Deletions count —
-# dropping a test file lowers coverage as surely as adding untested code — so D
-# stays in the filter.
+# Only these can move a verdict: sources and tests, the dependency manifests, the test and lint configs, and the hooks
+# themselves. Deletions count, so D stays in the filter.
 #
 # eslint.config.js and the two prettier files are in the list because the lint
 # gate reads them: an edit there changes the verdict for every file in the tree
@@ -375,12 +356,6 @@ fi
 # gated here, which is how eight commits widening the eslint `ignores` block each
 # ran no gate at all — the change that most needed checking was the one that
 # skipped every check.
-#
-# `coverage-exempt.txt` and `scripts/coverage-audit.mjs` join them for the same
-# reason. The gate that proves every source file is actually in the coverage
-# report reads one and is the other, so a commit that adds an exemption — the
-# single edit that can widen the hole this gate exists to close — would
-# otherwise be the commit that ran no gate at all.
 RELEVANT_PATHS='^(src/|test/|semgrep/|\.githooks/|package\.json$|yarn\.lock$'
 RELEVANT_PATHS+='|vitest[^/]*\.mts$|tsconfig[^/]*\.json$|stryker\.config\.mjs$'
 RELEVANT_PATHS+='|eslint\.config\.m?[jt]s$|\.prettier(rc|ignore)$|coverage-exempt\.txt$|scripts/coverage-audit\.mjs$)'
