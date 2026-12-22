@@ -1,16 +1,11 @@
 # Dependabot — keeps the pinned GitHub Actions and the npm toolchain current, and nothing more.
 #
 # ⚠️ READ THIS BEFORE MERGING ANY DEPENDABOT PULL REQUEST — GREEN IS NOT ENOUGH.
-# qPanel has no pull-request workflow: a Dependabot pull request is the one the owner sees, and
-# the owner approves it by hand. Six of the seven pre-push gates run on the pull request itself,
-# in .github/workflows/gates.yml: semgrep, trivy, lint:check, typecheck, the test suite and
-# mutation. The others do not run there: Qodana needs a JetBrains Cloud token this workspace keeps
-# out of CI, and where a package's integration suite needs PostgreSQL and the Redis cluster, CI runs
-# the hermetic `yarn test:unit` subset instead of the 100%-on-four-metrics coverage measurement.
+# The owner approves a Dependabot pull request by hand. gates.yml runs on it: semgrep, trivy, lint:check, typecheck and the test
+# suite with 100% coverage. Mutation testing and Qodana run on a `v*` tag only (owner, 2026-12-22), and the hooks run no test.
+# Qodana needs a JetBrains Cloud token this workspace keeps out of pull requests.
 #
-# The procedure is therefore not optional: fetch the branch, check it out, `yarn install`, and
-# let pre-commit and pre-push run for real. Merge only after they pass. The hooks are the
-# authoritative layer; the green check is the second one.
+# So before merging one: fetch the branch, check it out, `yarn install` and run `yarn test:cov` on it.
 #
 # ⚠️ Dependabot runs on GitHub's own infrastructure unless the organisation setting moves it to
 # the self-hosted runners. qPanel needs that setting: no npm token lives on GitHub, ever, so
@@ -32,7 +27,6 @@ updates:
     # A release is not taken the day it appears (S-10): most poisoned packages are pulled within days. Security updates are not delayed.
     cooldown:
       default-days: 7
-      semver-major-days: 21
       semver-minor-days: 10
       semver-patch-days: 7
     commit-message:
@@ -55,6 +49,9 @@ updates:
       # publish, owner approval), then each consumer moves. A bot PR arriving out of that order
       # would land the range move before — or instead of — the release it belongs to.
       - dependency-name: '@axiumine/qpanel-common'
+      # The services stay on Sentry 10 (ADR-059; owner, 2026-12-22): no major update of it is proposed.
+      - dependency-name: '@sentry/node'
+        update-types: ['version-update:semver-major']
       # ⚠️ The same for @axiumine/qpanel-db-setup, the package CI builds the test schema from: a release of it
       # (a new migration) is followed by a hand-driven range bump here, never by a bot pull request.
       - dependency-name: '@axiumine/qpanel-db-setup'

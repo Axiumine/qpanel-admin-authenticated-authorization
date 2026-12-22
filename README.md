@@ -3,7 +3,7 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Axiumine/qpanel-admin-authenticated-authorization/badge)](https://scorecard.dev/viewer/?uri=github.com/Axiumine/qpanel-admin-authenticated-authorization)
 
 qPanel's refresh service (port **4142**): it trades the signed refresh cookie for a new access token and a new refresh cookie, and
-nothing else. Koa 3 and Apollo Server 5, one GraphQL endpoint, POST only.
+nothing else. Koa 3 and Apollo Server 6, one GraphQL endpoint, POST only.
 
 Read the workspace [`../../CLAUDE.md`](../../CLAUDE.md) first, then [`CLAUDE.md`](./CLAUDE.md) here for the rules of every change, and [`docs/traps.md`](./docs/traps.md) for the traps by task.
 The reference is the blueprint's `marketplace-dev-admin-authenticated-authorization`; the session rules live in the published
@@ -175,7 +175,7 @@ the way exits 1. A failed boot exits 1.
 ## Tests and gates
 
 `yarn test:cov` runs the whole suite and the file-count audit: **100% on all four metrics**. Never lower a threshold. `yarn
-test:mutation` (Stryker, break at 100) is run by `pre-push` and CI, never by hand.
+test:mutation` (Stryker, break at 100) is run by CI on a `v*` tag only, never by hand.
 
 - `test/unit/` runs with stand-ins: the error mapping, the resolver over a mocked `qpanel-common` lifecycle, the HTTP surface over a
   listening server, `start()` over a fake Redis and a recording database.
@@ -185,15 +185,17 @@ test:mutation` (Stryker, break at 100) is run by `pre-push` and CI, never by han
   service is not involved and the `admin` row is never written. The audit rows the tests write stay: the app role cannot delete
   them, and each test uses a family id of its own.
 
-Hooks: `.githooks/` (secret guard, lint, types, coverage, semgrep, trivy, mutation). CI: `.github/workflows/gates.yml` on
-the self-hosted runners. Qodana runs once per release in CI (parent ADR-057); there is no local Qodana gate.
+Hooks: `.githooks/` runs no test (owner, 2026-12-22): `pre-commit` is the secret guard and lint, `pre-push` semgrep, trivy,
+lint and types. CI (`.github/workflows/gates.yml`, on the self-hosted runners) runs `yarn test:cov` on every pull request and on
+`main`, and `yarn test:mutation` on a `v*` tag only; run `yarn test:cov` yourself before a push. Qodana runs once per release
+in CI (parent ADR-057); there is no local Qodana gate.
 
 A documentation-only change (a root `*.md` or a `docs/**/*.md`, added or edited) skips the slow gates: `pre-push` and CI run semgrep,
 trivy and lint only (workspace ADR-032, `.githooks/docs-only.sh`). Anything else runs every gate.
 
 ### CI and the schema it needs
 
-`gates.yml` runs the full suite, as the hooks do. The datastores are throwaway containers of the job: a PostgreSQL 18.7 service and a
+`gates.yml` runs the full suite. The datastores are throwaway containers of the job: a PostgreSQL 18.7 service and a
 three-master Redis 8.10.3 cluster. The PostgreSQL schema is the real one, built by `@axiumine/qpanel-db-setup`, a
 devDependency of this service (the public package of ADR-022 and ADR-048). The job runs the
 package's `sql/bootstrap.sql` (`-v env=test`, throwaway passwords) as the container's superuser, then `yarn qpanel-db-setup migrate up

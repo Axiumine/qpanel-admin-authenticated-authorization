@@ -1,6 +1,6 @@
 # qpanel-admin-authenticated-authorization
 
-qPanel's refresh service (port 4142, Koa 3 + Apollo Server 5, POST only): one GraphQL mutation, `refresh`, that rotates the signed
+qPanel's refresh service (port 4142, Koa 3 + Apollo Server 6, POST only): one GraphQL mutation, `refresh`, that rotates the signed
 refresh cookie and answers a new access token. No domain data, no login, no logout.
 
 Workspace rules (git flow, secrets, gates, CI) are in `../../CLAUDE.md`; not repeated here.
