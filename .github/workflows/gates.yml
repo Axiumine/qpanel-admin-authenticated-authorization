@@ -1,5 +1,5 @@
-# The gates of this package, run on GitHub — the second caller of the gates the
-# .githooks/ hooks run locally: the same commands, on a second machine.
+# The gates of this package, run on GitHub: the light gates the .githooks/ hooks run locally, the tests with 100% coverage on
+# every pull request and on main, and mutation testing on a `v*` tag only (owner, 2026-12-22).
 #
 # ⚠️ Every job but `approval` runs on the owner's self-hosted runners and never on a GitHub-hosted image:
 # `runs-on: [self-hosted, Linux, X64]`. `approval` only echoes: it runs on the org runner `app1`, and on
@@ -14,7 +14,7 @@
 #
 # ⚠️ Every `uses:` is pinned to a commit SHA, not a tag: a tag is mutable.
 #
-# Six of the pre-push gates run here, in the hook's own order. The ones that do not:
+# The pre-push gates run here, in the hook's own order, then the tests. What does not run in this job:
 #
 #   Qodana    — needs a JetBrains Cloud token this repository does not hold. It stays
 #               a local-only gate; the hook is still the only place it runs.
@@ -36,7 +36,7 @@
 # `test/integration/auditSchema.test.mts` still asserts what this service relies on, in CI and on the workstation alike.
 #
 # ⚠️ Coverage runs in full here: the datastores are what `yarn test:cov` needs, so the package declares no `test:unit` and no
-# `test:mutation:ci`, and neither weaker gate below ever runs.
+# `test:mutation:ci`.
 #
 # Pre-scaffold: a package repo with no package.json yet has nothing to install or run. The
 # job says so, skips every step after it, and passes. The moment package.json exists every
@@ -468,14 +468,16 @@ jobs:
         run: yarn test:unit
 
       - name: Gate 6 - mutation score 100 (yarn test:mutation)
-        if: steps.docs.outputs.docs_only != 'true' && steps.scripts.outputs.mutation == 'full'
+        # Mutation on a release tag only (owner, 2026-12-22).
+        if: startsWith(github.ref, 'refs/tags/v') && steps.docs.outputs.docs_only != 'true' && steps.scripts.outputs.mutation == 'full'
         run: yarn test:mutation
 
       # The same config with the datastore-only patterns dropped. The break threshold is still
       # 100 and nothing is excused; `.githooks/pre-push` still runs the full config where the
       # datastores are.
       - name: Gate 6 - mutation score 100 on the hermetic subset (yarn test:mutation:ci)
-        if: steps.docs.outputs.docs_only != 'true' && steps.scripts.outputs.mutation == 'ci'
+        # Mutation on a release tag only (owner, 2026-12-22).
+        if: startsWith(github.ref, 'refs/tags/v') && steps.docs.outputs.docs_only != 'true' && steps.scripts.outputs.mutation == 'ci'
         run: yarn test:mutation:ci
 
       # The cluster is thrown away whatever happened above, cancelled and failed runs included.

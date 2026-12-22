@@ -331,7 +331,7 @@ fi
 # missing prerequisite blocks: there is no warn-and-continue mode.
 # ---------------------------------------------------------------------------
 if [ ! -f package.json ]; then
-	echo 'pre-commit: secret guard passed. No package.json yet — the lint, type and coverage gates start once it exists.'
+	echo 'pre-commit: secret guard passed. No package.json yet — the lint gate starts once it exists.'
 	exit 0
 fi
 
@@ -394,7 +394,7 @@ if ! STAGED="$(git diff --cached --name-only --diff-filter=ACMRD)"; then
 fi
 
 if [ -z "$STAGED" ] || ! grep -Eq "$RELEVANT_PATHS" <<< "$STAGED"; then
-	echo 'pre-commit: no source/test/config changes staged — lint, type and coverage gates skipped.'
+	echo 'pre-commit: no source/test/config changes staged — lint gate skipped.'
 	exit 0
 fi
 
@@ -468,7 +468,7 @@ if ! node_satisfies; then
 fi
 
 if ! command -v yarn > /dev/null 2>&1; then
-	gate_block 'yarn not found in PATH — cannot run the lint, type-check or coverage gates.' \
+	gate_block 'yarn not found in PATH — cannot run the lint gate.' \
 		'npm install -g corepack@0.36.0 && corepack enable'
 fi
 
@@ -492,76 +492,8 @@ EOF
 	exit 1
 fi
 
-echo 'pre-commit: type-checking (yarn typecheck)…'
-
-if ! yarn typecheck; then
-	cat >&2 << 'EOF'
-
-pre-commit: BLOCKED — the project does not type-check.
-
-`tsconfig.json` compiles src/ alone and vitest strips types instead of checking
-them, so until this gate existed nothing ever read test/ as TypeScript: a test
-could hand a resolver the wrong shape and every gate here stayed green.
-`yarn typecheck` is `tsconfig.test.json` — the same compiler options over src/,
-test/ and the vitest configs, with no emit.
-
-Fix the errors above. Do NOT relax tsconfig.json, and do not narrow the include
-in tsconfig.test.json.
-
-Bypass once (pre-push still gates): git commit --no-verify
-EOF
-	exit 1
-fi
-
-# The coverage gate below boots the code against live datastores. A key that is not
-# configured would otherwise surface as a connection error deep in the suite, under the
-# coverage banner, which sends the reader after the wrong thing. So the keys are checked
-# by NAME first: a key counts as present when it is set in the environment (direnv exports
-# `.env.shared`) or has a value in this tree's env file (`$ENV_FILE`, above). A value is never
-# read into a variable here, printed or logged.
-DATASTORE_KEYS=(DATABASE_URL_TEST REDIS_IS_CLUSTER REDIS_DB1_HOST REDIS_DB1_PORT REDIS_DB2_HOST REDIS_DB2_PORT REDIS_DB3_HOST REDIS_DB3_PORT REDIS_USERNAME REDIS_PASSWORD REDIS_KEY)
-
-datastore_keys_missing() {
-	local key
-	for key in "${DATASTORE_KEYS[@]}"; do
-		[ -n "${!key:-}" ] && continue
-		[ -f "$ENV_FILE" ] && grep -Eq "^[[:space:]]*${key}=([\"'][^\"']|[^\"'[:space:]])" "$ENV_FILE" && continue
-		printf '%s ' "$key"
-	done
-	return 0
-}
-
-MISSING_KEYS="$(datastore_keys_missing)"
-if [ -n "$MISSING_KEYS" ]; then
-	gate_block "the coverage gate needs the PostgreSQL test database (DATABASE_URL_TEST, role qpanel_test_app) and the Redis cluster (REDIS_*, key prefix REDIS_KEY plus test:), and these keys have no value (names only): $MISSING_KEYS" \
-		'# values: env.example lists each key and where it comes from. The shared ones live in the' \
-		'# workspace .env.shared (cp env.shared.example .env.shared; cp envrc .envrc; direnv allow)' \
-		"# and the rest in $ENV_FILE — never print or commit either." \
-		"# check what is set, key names only:  grep -oE '^[A-Za-z_0-9]+' $ENV_FILE"
-fi
-
-echo 'pre-commit: running tests + the 100% coverage gate (yarn test:cov)…'
-
-if ! yarn test:cov; then
-	cat >&2 << 'EOF'
-
-pre-commit: BLOCKED — tests failed, or coverage is below 100%.
-
-vitest.config.mts gates every metric at 100 (`thresholds: { 100: true }`) over
-src/**/*.mts with `all: true`, so an untested new runtime file fails here even
-though nothing imports it. Add the missing test under test/ — never lower the
-threshold. index.mts (server wiring) needs an integration test that boots the
-server; that is where the remaining coverage work, if any, lives.
-
-The integration project boots the real server against the PostgreSQL test database
-and the Redis cluster, so an unreachable datastore fails the run at connect time,
-not on an assertion. Check DATABASE_URL_TEST and the REDIS_* keys.
-
-Full report: coverage/index.html
-Bypass once (pre-push still gates): git commit --no-verify
-EOF
-	exit 1
-fi
-
-echo 'pre-commit: 100% coverage held.'
+# Soft hooks (owner, 2026-12-22): no test runs here. The tests with 100% coverage run in CI on every pull request and on main;
+# mutation testing (100) and Qodana run in CI on a `v*` tag only.
+# The type check runs in pre-push.
+echo 'pre-commit: secret guard and lint clean.'
 exit 0
