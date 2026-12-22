@@ -1,7 +1,16 @@
 import { redisClient } from '@axiumine/koa-utils/dataSources/Redis'
 import { ADMIN_ID } from '@axiumine/qpanel-common/db/schema'
 import { RefreshRefusedError } from '@axiumine/qpanel-common/session/errors'
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import {
+  KEYGRIP_ALGORITHM,
+  listKeygripHolders,
+  readKek,
+  readKeygrip,
+  rotateKeygrip
+} from '@axiumine/qpanel-common/session/keygrip'
+import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
+import Keygrip from 'keygrip'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createReadClaims } from '../../src/auth/adminClaims.mts'
 import { ENDPOINT } from '../../src/config.mts'
@@ -31,8 +40,8 @@ const envFor = (overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => ({
   ...overrides
 })
 
-const boot = async (overrides: NodeJS.ProcessEnv = {}) => {
-  const service = await start(envFor(overrides), world.report)
+const boot = async (overrides: NodeJS.ProcessEnv = {}, keygripPollMs?: number) => {
+  const service = await start(envFor(overrides), world.report, keygripPollMs)
 
   services.push(service)
 
@@ -97,6 +106,28 @@ describe('start, against the real datastores', () => {
     expect(
       (await world.refresh(service.url, { cookie: `refresh_token=${login.refreshToken}; refresh_token.sig=forged` })).status
     ).toBe(401)
+    expect(world.report).not.toHaveBeenCalled()
+  })
+
+  it('takes a rotated key set without a restart: a cookie signed with the new key is verified, and one of the old still is', async () => {
+    const service = await boot({}, 25)
+    const keys = createKeyspace(world.run.prefix)
+    const kek = readKek(world.kekText)
+    const store = redisClient as unknown as Parameters<typeof rotateKeygrip>[0]
+
+    world.run.track(keys.keygripHolders())
+    await rotateKeygrip(store, keys, kek)
+
+    const record = await readKeygrip(store, keys, kek)
+    const signer = new Keygrip([String(record.keys[0]?.material)], KEYGRIP_ALGORITHM)
+    // Account 2 names no row, so a cookie that verifies ends in a 498 and one that does not in a 401.
+    const login = await world.login('2')
+    const signedWithTheNewKey = `refresh_token=${login.refreshToken}; refresh_token.sig=${signer.sign(`refresh_token=${login.refreshToken}`)}`
+
+    await vi.waitFor(async () => expect(await listKeygripHolders(store, keys)).toMatchObject([{ version: record.version }]))
+
+    expect((await world.refresh(service.url, { cookie: signedWithTheNewKey })).status).toBe(498)
+    expect((await world.refresh(service.url, { cookie: (await world.login('2')).cookie })).status).toBe(498)
     expect(world.report).not.toHaveBeenCalled()
   })
 

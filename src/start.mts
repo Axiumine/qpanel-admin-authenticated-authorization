@@ -1,6 +1,14 @@
 import { redisClient, RedisConnect, RedisDisconnect } from '@axiumine/koa-utils/dataSources/Redis'
 import { createDatabase } from '@axiumine/qpanel-common/db/createDatabase'
-import { KEYGRIP_ALGORITHM, readKek, readKeygrip } from '@axiumine/qpanel-common/session/keygrip'
+import {
+  createKeygripRing,
+  KEYGRIP_ALGORITHM,
+  KEYGRIP_POLL_MS,
+  type KeygripWatchStore,
+  readKek,
+  readKeygrip,
+  watchKeygrip
+} from '@axiumine/qpanel-common/session/keygrip'
 import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
 import type { SessionStore } from '@axiumine/qpanel-common/session/sessionData'
 import { createSessionSigner, sessionVerifyKeyOf } from '@axiumine/qpanel-common/session/sessionSignature'
@@ -37,18 +45,26 @@ async function listenOrStop(server: Awaited<ReturnType<typeof createServer>>, po
 }
 
 /**
- * Boots the service: reads the configuration, connects Redis and PostgreSQL, unwraps the Keygrip key set and listens.
+ * Boots the service: reads the configuration, connects Redis and PostgreSQL, unwraps the Keygrip key set, listens and watches
+ * the key set.
  *
  * - **Everything that can be refused without I/O is refused first**: a missing variable, a `REDIS_KEY` of the wrong shape, a
  *   `KEYGRIP_KEK` that is not 32 bytes. The messages name variables, never values.
  * - **A service that cannot read the Keygrip record does not start.** Signing cookies with keys no sibling service can verify
  *   (or verifying with none) is the failure the shared record exists to end, so `readKeygrip` throwing is a failed boot.
  * - PostgreSQL is probed once, so that a wrong `DATABASE_URL` fails here and not on the first reuse it has to audit.
+ * - **A rotation of the key set needs no restart**: the record is polled every `keygripPollMs` and the new keys replace the old
+ *   ones in the one `Keygrip` the app signs and verifies with (`createKeygripRing`). A poll that fails is reported and keeps the
+ *   keys the service has. A new `KEYGRIP_KEK` is read from the environment, so that one still needs a restart.
  * - On any failure after something was opened, everything is closed again before the error is rethrown.
  *
- * `report` is injected for the tests; the entry point never passes it.
+ * `report` and `keygripPollMs` are injected for the tests; the entry point never passes them.
  */
-export async function start(env: NodeJS.ProcessEnv = process.env, report: Report = reportError): Promise<RunningService> {
+export async function start(
+  env: NodeJS.ProcessEnv = process.env,
+  report: Report = reportError,
+  keygripPollMs: number = KEYGRIP_POLL_MS
+): Promise<RunningService> {
   const config = readConfig(env)
   // S-01, ADR-053: the readers (resource, logout) are given the public key of this signing key. A writer that finds one set and wrong stops here,
   // loudly, instead of signing sessions that no reader would accept.
@@ -60,7 +76,7 @@ export async function start(env: NodeJS.ProcessEnv = process.env, report: Report
   const keys = createKeyspace(config.redisKey, createSessionSigner(config.sessionSigningKey))
   const kek = readKek(config.keygripKek)
   // koa-utils' client is a cluster client over `REDIS_DB1..3_*`; one command, one key, whatever the helper is.
-  const redis = redisClient as unknown as SessionStore & ExistsStore & Parameters<typeof readKeygrip>[0]
+  const redis = redisClient as unknown as SessionStore & ExistsStore & KeygripWatchStore
   const db = createDatabase({
     connectionString: config.databaseUrl,
     max: DB_POOL_SIZE,
@@ -71,19 +87,15 @@ export async function start(env: NodeJS.ProcessEnv = process.env, report: Report
   try {
     await RedisConnect()
 
-    // TODO(common): the key set is read once, here, so a Keygrip rotation reaches this service at its next restart. A reload on a
-    // timer or on a version bump belongs with the helpers that read the record. A later qpanel-common.
     const record = await readKeygrip(redis, keys, kek)
 
     await sql`select 1`.execute(db)
 
+    const ring = createKeygripRing(record.keys)
     const server = await createServer({
       redis,
       keys,
-      keygrip: new Keygrip(
-        record.keys.map((key) => key.material),
-        KEYGRIP_ALGORITHM
-      ),
+      keygrip: new Keygrip(ring.materials, KEYGRIP_ALGORITHM),
       readClaims: createReadClaims(db),
       db,
       report,
@@ -93,12 +105,28 @@ export async function start(env: NodeJS.ProcessEnv = process.env, report: Report
     })
 
     const port = await listenOrStop(server, config.port, config.host)
+    const watcher = watchKeygrip({
+      client: redis,
+      keys,
+      kek,
+      service: SERVICE_NAME,
+      intervalMs: keygripPollMs,
+      version: record.version,
+      onChange: (change) => {
+        ring.use(change.keys)
+      },
+      onError: (error) => {
+        report(error, 'Keygrip reload failed')
+      }
+    })
 
     return {
       host: config.host,
       port,
       stop: async () => {
         await server.apolloServer.stop()
+        await watcher.stop()
+        ring.stop()
         await db.destroy()
         await RedisDisconnect()
       }

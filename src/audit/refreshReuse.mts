@@ -1,13 +1,10 @@
-import { isIP } from 'node:net'
-
+import { writeAuditEvent } from '@axiumine/qpanel-common/audit/writeAuditEvent'
 import type { Database } from '@axiumine/qpanel-common/db/schema'
+import { describeClient } from '@axiumine/qpanel-common/http/client'
 import type { Kysely } from 'kysely'
 
 /** The `audit_event.action` of a consumed refresh token presented again after the grace window (docs/data-model.md). */
 export const REFRESH_REUSE_ACTION = 'refresh_reuse_detected'
-
-/** The longest user agent that is stored: a header can be far longer, and the row is for a person to read. */
-export const MAX_USER_AGENT_LENGTH = 512
 
 /** Who made the request that triggered the event. Neither value is a credential; both may be absent. */
 export interface RequestOrigin {
@@ -23,24 +20,19 @@ export interface RequestOrigin {
  * set of sessions and grants nothing, and `detail` holds the account id. No token, no digest, no key: an audit log is read by
  * a person and copied into tickets.
  *
- * The address is stored only when it parses as one (an empty or garbled `ctx.ip` would make PostgreSQL refuse the `inet`
- * column and the event would be lost), and the user agent is cut to `MAX_USER_AGENT_LENGTH`.
+ * The address and the user agent are stored as `describeClient` of qpanel-common gives them: an address that does not parse is
+ * `NULL` (the `inet` column would refuse it and the event would be lost), and the user agent is cut to its limit.
  */
 export async function recordRefreshReuse(
-  db: Pick<Kysely<Database>, 'insertInto'>,
+  db: Kysely<Database>,
   event: { familyId: string; adminId: string | undefined },
   origin: RequestOrigin
 ): Promise<void> {
-  await db
-    .insertInto('auditEvent')
-    .values({
-      action: REFRESH_REUSE_ACTION,
-      entityType: 'session_family',
-      entityId: event.familyId,
-      ip: isIP(origin.ip) === 0 ? null : origin.ip,
-      userAgent: origin.userAgent?.slice(0, MAX_USER_AGENT_LENGTH) ?? null,
-      // JSON.stringify leaves out a key whose value is undefined, so an event without an admin id stores `{}`.
-      detail: JSON.stringify({ adminId: event.adminId })
-    })
-    .execute()
+  await writeAuditEvent(db, {
+    action: REFRESH_REUSE_ACTION,
+    entityType: 'session_family',
+    entityId: event.familyId,
+    client: describeClient(origin.ip, origin.userAgent ?? ''),
+    detail: event.adminId === undefined ? {} : { adminId: event.adminId }
+  })
 }

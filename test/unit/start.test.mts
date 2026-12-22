@@ -3,9 +3,20 @@ import net from 'node:net'
 
 import { ApolloServer } from '@apollo/server'
 import { KeygripError, SessionInputError } from '@axiumine/qpanel-common/session/errors'
-import { readKek, seedKeygrip } from '@axiumine/qpanel-common/session/keygrip'
+import {
+  createKeygripRing,
+  KEYGRIP_ALGORITHM,
+  KEYGRIP_POLL_MS,
+  type KeygripRing,
+  listKeygripHolders,
+  readKek,
+  readKeygrip,
+  rotateKeygrip,
+  seedKeygrip
+} from '@axiumine/qpanel-common/session/keygrip'
 import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
 import { type SessionSigner, sessionVerifyKeyOf } from '@axiumine/qpanel-common/session/sessionSignature'
+import Keygrip from 'keygrip'
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest'
 
 /** What the module under test sees of Redis and of the database factory: both are stand-ins, and every call is recorded. */
@@ -23,6 +34,23 @@ const world = vi.hoisted(() => {
 
         return Promise.resolve(1)
       },
+      hDel: (key: string, field: string) => {
+        const { [field]: removed, ...rest } = hashes.get(key) ?? {}
+
+        hashes.set(key, rest)
+
+        return Promise.resolve(removed === undefined ? 0 : 1)
+      },
+      expire: () => Promise.resolve(true),
+      // A rotation claims its version with `SET NX` and gives the claim back with `DEL`.
+      set: (key: string) => {
+        if (hashes.has(key)) return Promise.resolve(null)
+
+        hashes.set(key, {})
+
+        return Promise.resolve('OK')
+      },
+      del: (key: string) => Promise.resolve(hashes.delete(key) ? 1 : 0),
       exists: vi.fn((key: string) => Promise.resolve(hashes.has(key) ? 1 : 0))
     },
     RedisConnect: vi.fn(),
@@ -52,6 +80,19 @@ import type { Report } from '../../src/report.mts'
 import { DB_POOL_SIZE, start } from '../../src/start.mts'
 import { createFakeDatabase } from '../support/fakeDatabase.mts'
 import { OTHER_SIGNER, OTHER_SIGNING_KEY, TEST_SIGNER, TEST_SIGNING_KEY, TEST_VERIFY_KEY } from '../support/sessionKeys.mts'
+
+// The real key ring, its `stop` watched: it ends a timer, which nothing else shows.
+vi.mock('@axiumine/qpanel-common/session/keygrip', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@axiumine/qpanel-common/session/keygrip')>()
+  const watchedRing = vi.fn((...args: Parameters<typeof original.createKeygripRing>) => {
+    const ring = original.createKeygripRing(...args)
+    vi.spyOn(ring, 'stop')
+
+    return ring
+  })
+
+  return { ...original, createKeygripRing: watchedRing }
+})
 
 const PREFIX = 'qpanel_dev:test:start-unit:'
 const kekText = randomBytes(32).toString('base64')
@@ -114,8 +155,8 @@ afterEach(async () => {
   vi.unstubAllEnvs()
 })
 
-const boot = async (env = validEnv()) => {
-  const service = await start(env, report)
+const boot = async (env = validEnv(), keygripPollMs?: number) => {
+  const service = await start(env, report, keygripPollMs)
 
   started.push(service)
 
@@ -219,6 +260,79 @@ describe('start', () => {
     vi.stubEnv('PORT', '')
 
     await expect(start()).rejects.toThrow(/PORT/)
+  })
+})
+
+describe('the Keygrip watch', () => {
+  /** The watchers that say which version they hold, as the operator's `keygrip status` reads them. */
+  const holders = () => listKeygripHolders(world.redisClient, keys)
+
+  it('says which version it holds, takes a rotation without a restart, and ends when the service stops', async () => {
+    const service = await boot(validEnv(), 10)
+
+    await vi.waitFor(async () => expect(await holders()).toMatchObject([{ service: SERVICE_NAME, version: 1 }]))
+    await rotateKeygrip(world.redisClient, keys, readKek(kekText))
+    await vi.waitFor(async () => expect(await holders()).toMatchObject([{ service: SERVICE_NAME, version: 2 }]))
+
+    // The Keygrip of the live service has the new key: a cookie signed with it is no longer refused for its signature (401).
+    const record = await readKeygrip(world.redisClient, keys, readKek(kekText))
+    const pair = 'refresh_token=x'
+    const signature = new Keygrip([String(record.keys[0]?.material)], KEYGRIP_ALGORITHM).sign(pair)
+    const response = await fetch(`http://127.0.0.1:${String(service.port)}/admin-authenticated-authorization`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: `${pair}; refresh_token.sig=${signature}` },
+      body: JSON.stringify({ query: 'mutation { refresh { status } }' })
+    })
+
+    expect(response.status).not.toBe(401)
+    report.mockClear()
+
+    await service.stop()
+
+    await expect(holders()).resolves.toEqual([])
+
+    const reads = vi.spyOn(world.redisClient, 'hGetAll')
+
+    await new Promise((resolve) => setTimeout(resolve, 50))
+
+    expect(reads).not.toHaveBeenCalled()
+    expect(report).not.toHaveBeenCalled()
+  })
+
+  it('ends the wait of the key ring with the service', async () => {
+    vi.mocked(createKeygripRing).mockClear()
+    const service = await boot()
+
+    await service.stop()
+
+    expect((vi.mocked(createKeygripRing).mock.results[0]?.value as KeygripRing).stop).toHaveBeenCalledOnce()
+  })
+
+  it('polls no sooner than KEYGRIP_POLL_MS unless it is told otherwise', async () => {
+    const reads = vi.spyOn(world.redisClient, 'hGetAll')
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+
+    await boot()
+    await vi.waitFor(() => expect(timers).toHaveBeenCalledWith(expect.any(Function), KEYGRIP_POLL_MS))
+
+    expect(reads).toHaveBeenCalled()
+  })
+
+  it('goes on serving when the record cannot be read, and reports that without any of it', async () => {
+    const service = await boot(validEnv(), 10)
+    const unreadable = 'bm90LWEta2V5Z3JpcC1yZWNvcmQtaG93ZXZlci1sb25n'
+
+    world.hashes.set(keys.keygrip(), { version: '2', wrapped: unreadable, fp: 'ffffffffffff' })
+
+    await vi.waitFor(() => expect(report).toHaveBeenCalledWith(expect.any(KeygripError), 'Keygrip reload failed'))
+
+    const [error] = report.mock.calls[0] as [KeygripError, string]
+
+    expect(error).toMatchObject({ code: 'KEYGRIP_KEK_MISMATCH' })
+    expect(`${error.message} ${String(error.stack)}`).not.toContain(unreadable)
+    expect(`${error.message} ${String(error.stack)}`).not.toContain(kekText)
+    await expect(holders()).resolves.toMatchObject([{ version: 1 }])
+    expect((await fetch(`http://127.0.0.1:${String(service.port)}/health`)).status).toBe(200)
   })
 })
 

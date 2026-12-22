@@ -200,12 +200,16 @@ SECRET_VALUE+='|"[1-9][0-9]*"[[:space:]]*:[[:space:]]*"[A-Za-z0-9+/]{43}="'
 SECRET_VALUE+='|AGE-SECRET-KEY-(PQ-)?1[0-9A-Z]{20,}'
 # dotenv style: KEY=<16+ chars>, at line start (a leading + from the diff is stripped first). A value
 # that opens with $ (a reference), x (the x-filled placeholder) or < (<password>) is a placeholder.
-SECRET_VALUE+='|^[[:space:]]*(QODANA_TOKEN|SOCKETLABS_SERVER_APIKEY|SOCKETLABS_SERVER_ID|REDIS_PASSWORD|KEYGRIP_KEK|PGPASSWORD|NPM_TOKEN)=[^$x<[:space:]][^[:space:]]{15,}'
+SECRET_VALUE+='|^[[:space:]]*(QODANA_TOKEN|SOCKETLABS_SERVER_APIKEY|SOCKETLABS_SERVER_ID|REDIS_PASSWORD|KEYGRIP_KEK|PGPASSWORD|NPM_TOKEN|INFISICAL_CLIENT_SECRET)=[^$x<[:space:]][^[:space:]]{15,}'
 # The five connection-URL keys, on their own rule: a documented placeholder URL carries `<password>` in
 # the middle of a long value, so the value is refused only when it runs to the end of the line with no `<`.
 SECRET_VALUE+='|^[[:space:]]*(DATABASE_URL|DATABASE_URL_TEST|DATABASE_MIGRATOR_URL|DATABASE_MIGRATOR_URL_TEST|DATABASE_BACKUP_URL)=["'"'"']?[^$x<"'"'"'[:space:]][^<[:space:]]{15,}$'
 # code style: KEY = "<16+ chars>" — a quoted literal, never process.env.KEY
 SECRET_VALUE+='|(QODANA_TOKEN|SOCKETLABS_SERVER_APIKEY|SOCKETLABS_SERVER_ID|REDIS_PASSWORD|KEYGRIP_KEK|PGPASSWORD|NPM_TOKEN)[[:space:]]*[:=][[:space:]]*["'"'"'][^$x<"'"'"'][^"'"'"']{15,}["'"'"']'
+# The Infisical client secret, which opens every other one (ADR-040). Its own rule: the test fixtures give it a made-up value with
+# spaces, which a generated one never has, so a quoted value is refused only without any. Unquoted, the generated shape (hex).
+SECRET_VALUE+='|INFISICAL_CLIENT_SECRET["'"'"']?[[:space:]]*[:=][[:space:]]*["'"'"'][^$x<"'"'"'[:space:]][^"'"'"'[:space:]]{15,}["'"'"']'
+SECRET_VALUE+='|INFISICAL_CLIENT_SECRET["'"'"']?[[:space:]]*[:=][[:space:]]*[0-9a-f]{32,}'
 # A connection URL with a password in its userinfo: `postgres://user:<password>@host`. Three things
 # keep it from firing on documentation: the password may not open with `$` (a reference), `<` (the
 # `<password>` placeholder) or `x` (the x-filled one), and it must run 10 characters or more.

@@ -3,7 +3,7 @@
 #
 # ⚠️ Every job but `approval` runs on the owner's self-hosted runners and never on a GitHub-hosted image:
 # `runs-on: [self-hosted, Linux, X64]`. `approval` only echoes: it runs on the org runner `app1`, and on
-# `ubuntu-24.04` for a pull request from a fork (parent ADR-059). The runners never use the
+# `ubuntu-24.04` for a pull request from a fork (parent ADR-060). The runners never use the
 # LAN: they install straight from npmjs.org, with no token: every qPanel package is public
 # (parent ADR-045, ADR-048). This file references no secret.
 #
@@ -94,7 +94,6 @@ jobs:
     timeout-minutes: 120
     env:
       # Throwaway values for datastores that live and die with this job. They are not secrets and are never used anywhere else.
-      CI_PG_SUPERUSER_PASSWORD: throwaway-postgres-superuser
       CI_MIGRATOR_PASSWORD: throwaway-migrator-password
       CI_APP_PASSWORD: throwaway-app-password
       CI_REDIS_PASSWORD: throwaway-redis-admin-password
@@ -123,6 +122,17 @@ jobs:
           # The whole history: the documentation-only decision compares this commit with an older one.
           fetch-depth: 0
           persist-credentials: false
+
+      # S-36: the service container has to start with a password that is written here, so it gets one of this run before
+      # anything else does. Nothing needs it afterwards: every superuser command runs inside the container over its local
+      # socket. The statement goes in on stdin, so the password is on no command line.
+      - name: Give the PostgreSQL superuser a password of this run (S-36)
+        run: |
+          set -euo pipefail
+          password="$(openssl rand -hex 24)"
+          echo "::add-mask::$password"
+          printf "ALTER ROLE postgres PASSWORD '%s'\n" "$password" |
+            docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -v ON_ERROR_STOP=1 -q -f -
 
       - name: Is there a package yet
         id: scaffold

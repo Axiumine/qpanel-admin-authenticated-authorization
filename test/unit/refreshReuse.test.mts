@@ -1,7 +1,8 @@
 import { ADMIN_ID } from '@axiumine/qpanel-common/db/schema'
+import { USER_AGENT_MAX_LENGTH } from '@axiumine/qpanel-common/http/client'
 import { describe, expect, it, vi } from 'vitest'
 
-import { MAX_USER_AGENT_LENGTH, recordRefreshReuse, REFRESH_REUSE_ACTION } from '../../src/audit/refreshReuse.mts'
+import { recordRefreshReuse, REFRESH_REUSE_ACTION } from '../../src/audit/refreshReuse.mts'
 
 const FAMILY = '0b4f7b2e-8f55-4c1e-9d3a-6a1d2c7e9b10'
 
@@ -25,9 +26,8 @@ function fakeDb() {
 }
 
 describe('constants', () => {
-  it('names the audit action the root docs list, and caps the user agent', () => {
+  it('names the audit action the root docs list', () => {
     expect(REFRESH_REUSE_ACTION).toBe('refresh_reuse_detected')
-    expect(MAX_USER_AGENT_LENGTH).toBe(512)
   })
 })
 
@@ -70,14 +70,21 @@ describe('recordRefreshReuse', () => {
 
   it.each([
     ['an IPv4 address', '198.51.100.20'],
-    ['an IPv6 address', '2001:db8::1'],
-    ['an IPv4-mapped IPv6 address', '::ffff:198.51.100.20']
+    ['an IPv6 address', '2001:db8::1']
   ])('stores %s as it is', async (_label, ip) => {
     const { db, rows } = fakeDb()
 
     await recordRefreshReuse(db, { familyId: FAMILY, adminId: ADMIN_ID }, { ip, userAgent: undefined })
 
     expect(rows[0]).toMatchObject({ ip })
+  })
+
+  it('stores an IPv4-mapped IPv6 address as the IPv4 address it stands for', async () => {
+    const { db, rows } = fakeDb()
+
+    await recordRefreshReuse(db, { familyId: FAMILY, adminId: ADMIN_ID }, { ip: '::ffff:198.51.100.20', userAgent: undefined })
+
+    expect(rows[0]).toMatchObject({ ip: '198.51.100.20' })
   })
 
   it.each([
@@ -96,7 +103,7 @@ describe('recordRefreshReuse', () => {
   })
 
   it('keeps a user agent of exactly the limit and cuts a longer one to it', async () => {
-    const exact = 'a'.repeat(MAX_USER_AGENT_LENGTH)
+    const exact = 'a'.repeat(USER_AGENT_MAX_LENGTH)
     const { db, rows } = fakeDb()
 
     await recordRefreshReuse(db, { familyId: FAMILY, adminId: ADMIN_ID }, { ip: '', userAgent: exact })
@@ -106,16 +113,16 @@ describe('recordRefreshReuse', () => {
     expect(rows.map((row) => (row as { userAgent: string }).userAgent)).toEqual([
       exact,
       exact,
-      'b'.repeat(MAX_USER_AGENT_LENGTH)
+      'b'.repeat(USER_AGENT_MAX_LENGTH)
     ])
   })
 
-  it('stores an empty user agent as an empty string and an absent one as NULL', async () => {
+  it('stores an empty user agent as NULL, like an absent one', async () => {
     const { db, rows } = fakeDb()
 
     await recordRefreshReuse(db, { familyId: FAMILY, adminId: ADMIN_ID }, { ip: '', userAgent: '' })
 
-    expect(rows[0]).toMatchObject({ userAgent: '' })
+    expect(rows[0]).toMatchObject({ userAgent: null })
   })
 
   it('lets a failure of the insert reach the caller, which decides what to do with it', async () => {

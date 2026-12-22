@@ -13,7 +13,7 @@ const lifecycle = vi.hoisted(() => ({ resolveRefreshSession: vi.fn(), rotateSess
 
 vi.mock('@axiumine/qpanel-common/session/lifecycle', () => lifecycle)
 
-import { type SentryApi, startSentry, WITHHELD, withholdText } from '../../src/observability.mts'
+import { type SentryApi, startSentry } from '../../src/observability.mts'
 import { reportError } from '../../src/report.mts'
 import { createServer, listen } from '../../src/server.mts'
 import { createFakeDatabase } from '../support/fakeDatabase.mts'
@@ -60,20 +60,6 @@ const SAID_NOTHING = {
     ]
   }
 }
-
-describe('withholdText', () => {
-  it('replaces every exception message and drops every other text, the request and the user, keeping the class and the frames', () => {
-    expect(WITHHELD).toBe('[Filtered]')
-    expect(withholdText(talkativeEvent())).toStrictEqual(SAID_NOTHING)
-  })
-
-  it('adds no exception to an event without one, and leaves the event it was given alone', () => {
-    const event: Sentry.ErrorEvent = { type: undefined, message: 'text', level: 'error' }
-
-    expect(withholdText(event)).toStrictEqual({ type: undefined, level: 'error' })
-    expect(event.message).toBe('text')
-  })
-})
 
 describe('startSentry', () => {
   it.each([
@@ -258,7 +244,7 @@ describe('with the real SDK', () => {
     const sent = JSON.stringify(envelopes)
 
     expect(events).toHaveLength(1)
-    expect(events[0]).toMatchObject({ exception: { values: [{ type: 'Error', value: WITHHELD }] } })
+    expect(events[0]).toMatchObject({ exception: { values: [{ type: 'Error', value: '[Filtered]' }] } })
     expect(sent).not.toContain('Tr0ub4dor')
     expect(sent).not.toContain(presented)
     expect(sent).not.toContain(signature)

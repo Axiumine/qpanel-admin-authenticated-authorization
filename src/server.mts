@@ -4,7 +4,7 @@ import { ApolloServer } from '@apollo/server'
 import { ApolloServerPluginDrainHttpServer } from '@apollo/server/plugin/drainHttpServer'
 import { koaMiddleware } from '@as-integrations/koa'
 import { throwGraphQLError } from '@axiumine/koa-utils/graphQL/throw/throwGraphQLError'
-import { tdwKoaErrorHandler } from '@axiumine/koa-utils/koa/tdwKoaErrorHandler'
+import { createKoaErrorHandler } from '@axiumine/koa-utils/koa/createKoaErrorHandler'
 import Koa from 'koa'
 import bodyParser from 'koa-bodyparser'
 
@@ -14,6 +14,7 @@ import type { RefreshDeps } from './graphql/mutations/refresh.mts'
 import { createSchema } from './graphql/schema.mts'
 import { singleRootField } from './graphql/singleRootField.mts'
 import { type CheckDependencies, healthResponse } from './health.mts'
+import { errorBody, errorStatus } from './httpErrors.mts'
 
 export interface ServerDeps extends RefreshDeps {
   checkDependencies: CheckDependencies
@@ -51,8 +52,9 @@ export const BODY_LIMIT = '16kb'
  * The Koa app, the HTTP server and Apollo Server, started but not listening. Returned as handles so that the entry point
  * and the tests drive the same thing.
  *
- * - **`tdwKoaErrorHandler` first**, as in the blueprint: whatever a later middleware throws (a body that is too large, a
- *   method that is not POST, a cookie that does not verify) becomes a status and `{ message, description }`.
+ * - **The error handler first**: whatever a later middleware throws (a body that is too large, a method that is not POST)
+ *   becomes a status and a body with no error text of its own (`httpErrors.mts`). It reports nothing: the listener above does, for
+ *   a 5xx alone, so no 4xx ever reaches Sentry, in development either.
  * - **`/health`** answers before anything else and needs no cookie.
  * - **The endpoint is POST only**: a GET cannot carry the cookie-rotating mutation, and `csrfPrevention` is on as well, so a
  *   cross-site form post is refused by Apollo even if SameSite were not there.
@@ -74,7 +76,7 @@ export async function createServer(deps: ServerDeps) {
   app.on('error', (error: unknown, ctx: { status: number }) => {
     if (ctx.status >= 500) deps.report(error, 'request failed')
   })
-  app.use(tdwKoaErrorHandler)
+  app.use(createKoaErrorHandler({ statusOf: errorStatus, bodyOf: errorBody }))
 
   const httpServer = http.createServer(app.callback())
   const apolloServer = new ApolloServer<ResolverContext>({

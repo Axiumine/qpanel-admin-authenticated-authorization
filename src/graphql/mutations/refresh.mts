@@ -21,7 +21,7 @@ export interface RefreshDeps {
   /** The cookie-signing key set the app signs with: every key of the record, newest first. */
   keygrip: Keygrip
   readClaims: ReadClaims
-  db: Pick<Kysely<Database>, 'insertInto'>
+  db: Kysely<Database>
   report: Report
 }
 
