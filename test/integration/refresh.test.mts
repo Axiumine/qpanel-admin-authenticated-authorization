@@ -109,6 +109,14 @@ describe('a refresh, end to end', () => {
 
     expect(ttl).toBeLessThanOrEqual(Math.ceil(left))
     expect(ttl).toBeGreaterThan(left - 60)
+
+    // the browser is told the same: both halves of the cookie pair expire with the session
+    for (const line of answer.setCookie) {
+      const kept = (Date.parse(/expires=([^;]+)/i.exec(line)?.[1] ?? '') - Date.now()) / 1000
+
+      expect(Math.abs(kept - left)).toBeLessThan(60)
+    }
+    expect(answer.setCookie).toHaveLength(2)
   })
 
   it('gives the default session a one-day cap and keeps it', async () => {

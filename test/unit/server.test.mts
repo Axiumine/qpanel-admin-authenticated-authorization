@@ -307,7 +307,11 @@ describe('introspection', () => {
 
 describe('refresh over HTTP', () => {
   it('answers the access token, and sets the new refresh cookie signed with the keys of the app', async () => {
-    lifecycle.resolveRefreshSession.mockResolvedValue({ adminId: ADMIN_ID })
+    lifecycle.resolveRefreshSession.mockResolvedValue({
+      adminId: ADMIN_ID,
+      originalLogin: String(Date.now()),
+      sessionCapDays: '1'
+    })
     lifecycle.rotateSession.mockResolvedValue({ accessToken: 'new-access', refreshToken: 'new-refresh' })
 
     const { server } = await serve()
@@ -331,7 +335,8 @@ describe('refresh over HTTP', () => {
 
     const expires = Date.parse(/expires=([^;]+)/i.exec(token ?? '')?.[1] ?? '')
 
-    expect(Math.abs(expires - (Date.now() + 90 * 24 * 60 * 60 * 1000))).toBeLessThan(60_000)
+    // what is left of the 1-day cap of the session above, not the 90 days koa-utils would give it
+    expect(Math.abs(expires - (Date.now() + 24 * 60 * 60 * 1000))).toBeLessThan(60_000)
   })
 
   it('answers 412 with no cookie, 401 with a forged one, and touches no session either time', async () => {

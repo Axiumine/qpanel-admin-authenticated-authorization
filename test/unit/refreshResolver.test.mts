@@ -68,6 +68,7 @@ function fixture(headers: { cookie?: string; authorization?: string; 'user-agent
     ip: '203.0.113.7',
     request: { header: headers },
     cookies: {
+      get: () => undefined,
       set: (...args: unknown[]) => {
         cookieSets.push(args)
       }
@@ -119,13 +120,20 @@ describe('the refresh resolver, success', () => {
     })
   })
 
-  it('sets the refresh cookie httpOnly, SameSite=Strict, not Secure (nginx adds it), for the browser ceiling of 90 days', async () => {
+  it('sets the refresh cookie httpOnly, SameSite=Strict, not Secure (nginx adds it), for what is left of the cap', async () => {
     const f = fixture()
+    const now = Date.UTC(2026, 0, 31)
 
-    lifecycle.resolveRefreshSession.mockResolvedValue(SESSION)
+    vi.useFakeTimers({ toFake: ['Date'], now })
+    lifecycle.resolveRefreshSession.mockResolvedValue({
+      ...SESSION,
+      originalLogin: String(now - 60 * 60 * 1000),
+      sessionCapDays: '30'
+    })
     lifecycle.rotateSession.mockResolvedValue({ accessToken: 'new-access', refreshToken: 'new-refresh' })
 
     await run(f)
+    vi.useRealTimers()
 
     expect(f.cookieSets).toHaveLength(1)
     expect(f.cookieSets[0]?.slice(0, 2)).toEqual(['refresh_token', 'new-refresh'])
@@ -133,7 +141,7 @@ describe('the refresh resolver, success', () => {
       httpOnly: true,
       sameSite: 'Strict',
       secure: false,
-      maxAge: 90 * 24 * 60 * 60 * 1000
+      maxAge: (30 * 24 - 1) * 60 * 60 * 1000
     })
     expect(f.cookieSets[0]?.[2]).not.toHaveProperty('path')
   })
