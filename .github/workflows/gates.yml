@@ -116,6 +116,16 @@ jobs:
           --health-timeout 5s
           --health-retries 20
     steps:
+      # An earlier Qodana scan may have left an `.idea` here that the runner's own user may not delete (its job was stopped before
+      # its last step, or ran before that step existed), and the checkout then fails. Root of a container may delete it: that one
+      # folder, no network. Nothing runs when there is no such folder, or when the runner's user can delete it.
+      - name: Remove what an earlier scan left in the checkout
+        run: |
+          if [ -e .idea ] && ! rm -rf .idea 2> /dev/null; then
+            docker run --rm --network none --user 0:0 -v "$GITHUB_WORKSPACE:/work" \
+              busybox:1.37.0-musl@sha256:ab3c17bffe320906cb217e1ef8d840a2c188a4a133b53216f6f10acb6360981d rm -rf /work/.idea
+          fi
+
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -506,6 +516,16 @@ jobs:
       contents: read
       id-token: write
     steps:
+      # An earlier Qodana scan may have left an `.idea` here that the runner's own user may not delete (its job was stopped before
+      # its last step, or ran before that step existed), and the checkout then fails. Root of a container may delete it: that one
+      # folder, no network. Nothing runs when there is no such folder, or when the runner's user can delete it.
+      - name: Remove what an earlier scan left in the checkout
+        run: |
+          if [ -e .idea ] && ! rm -rf .idea 2> /dev/null; then
+            docker run --rm --network none --user 0:0 -v "$GITHUB_WORKSPACE:/work" \
+              busybox:1.37.0-musl@sha256:ab3c17bffe320906cb217e1ef8d840a2c188a4a133b53216f6f10acb6360981d rm -rf /work/.idea
+          fi
+
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -549,6 +569,7 @@ jobs:
 
       # The Infisical settings are on this step alone: nothing that ran before it could see them.
       - name: Scan with Qodana
+        id: qodana
         env:
           INFISICAL_URL: ${{ secrets.INFISICAL_URL }}
           INFISICAL_CA_CERTS: ${{ secrets.INFISICAL_CA_CERTS }}
@@ -568,3 +589,21 @@ jobs:
           # (uid and gid of the runner, inside the container) could not write the runner's files.
           qodana scan --run-promo true --coverage-dir coverage --user 0:0 \
             --results-dir "$RUNNER_TEMP/qodana-results" --cache-dir "$RUNNER_TEMP/qodana-cache"
+
+      # The scan prints counts and a link that needs a login. This names the place of each finding, and nothing of what it
+      # found: the log is public.
+      - name: Name the findings
+        if: ${{ failure() && steps.qodana.outcome == 'failure' }}
+        run: python3 -I .github/tools/print-qodana-findings.py "$RUNNER_TEMP/qodana-results"
+
+      # ⚠️ Keep last. The linter leaves `.idea` files the runner's own user may not delete, and the next checkout into this folder
+      # then fails. Root of the rootless Docker may: the scan's image, this job's checkout alone, no network. It never fails
+      # the job: a release must not stop on a cleanup.
+      - name: Remove what the scan left in the checkout
+        if: ${{ always() }}
+        run: |
+          image="$(sed -n 's/^image: //p' qodana.yaml 2> /dev/null)" || true
+          if [ -n "$image" ] && [ -e .idea ]; then
+            docker run --rm --network none --user 0:0 --entrypoint rm -v "$GITHUB_WORKSPACE:/work" "$image" -rf /work/.idea ||
+              echo '::warning::.idea could not be removed: the next checkout on this runner may fail'
+          fi
