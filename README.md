@@ -1,6 +1,7 @@
 # qpanel-admin-authenticated-authorization
 
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Axiumine/qpanel-admin-authenticated-authorization/badge)](https://scorecard.dev/viewer/?uri=github.com/Axiumine/qpanel-admin-authenticated-authorization)
+[![OpenSSF Best Practices of qPanel](https://www.bestpractices.dev/projects/17444/badge)](https://www.bestpractices.dev/projects/17444)
 
 qPanel's refresh service (port **4142**): it trades the signed refresh cookie for a new access token and a new refresh cookie, and
 nothing else. Koa 3 and Apollo Server 6, one GraphQL endpoint, POST only.
