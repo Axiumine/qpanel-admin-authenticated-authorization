@@ -1,7 +1,7 @@
 # Dependabot — keeps the pinned GitHub Actions and the npm toolchain current, and nothing more.
 #
 # ⚠️ READ THIS BEFORE MERGING ANY DEPENDABOT PULL REQUEST — GREEN IS NOT ENOUGH.
-# The owner approves a Dependabot pull request by hand. gates.yml runs on it: semgrep, trivy, lint:check, typecheck and the test
+# The owner merges a Dependabot pull request by hand; its CI needs no approval (parent ADR-073). gates.yml runs on it: semgrep, trivy, lint:check, typecheck and the test
 # suite with 100% coverage. Mutation testing and Qodana run on a `v*` tag only (owner, 2026-12-22), and the hooks run no test.
 # Qodana needs a JetBrains Cloud token this workspace keeps out of pull requests.
 #

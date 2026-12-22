@@ -67,13 +67,13 @@ concurrency:
 
 jobs:
   # Owner rule (2026-12-14, parent ADR-051): a pull request from outside the Axiumine team waits for an Axiumine developer's approval
-  # before any job reaches a runner, Dependabot's included. The environment `pr-approval` holds the reviewers; this job only waits in it,
+  # before any job reaches a runner; Dependabot's does not (owner, 2026-12-22, parent ADR-073). The environment `pr-approval` holds the reviewers; this job only waits in it,
   # and `gates` needs it. A push and a tag skip it. Until the environment has its reviewers (a setting of the owner's) it passes at once.
   approval:
     name: approval
-    # Only what comes from outside waits for the owner (parent ADR-058): a pull request from a fork, and Dependabot's. One from a branch of
-    # this repository is by someone with write access, the owner or the assistant.
-    if: github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]')
+    # Only a pull request from a fork waits (parent ADR-073). One from a branch of this repository is by the owner, the assistant or
+    # Dependabot, which waits 7 days before it proposes a new release (`cooldown` in dependabot.yml).
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ${{ github.event.pull_request.head.repo.fork && fromJSON('["ubuntu-24.04"]') || fromJSON('["app1"]') }}
     environment: pr-approval
     timeout-minutes: 5
