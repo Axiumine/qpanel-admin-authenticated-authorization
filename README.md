@@ -34,8 +34,12 @@ access:<uuid>`. A page reload has no access token: that is the ordinary case, an
 ### The cookie and the rotation
 
 - **The cookie** is read by `@axiumine/koa-utils` (`verifySignedRefreshToken`) and verified against **every** key of the Keygrip
-  set, newest first, so a cookie signed before a key rotation still verifies. The set is read from Redis at boot and unwrapped with
-  `KEYGRIP_KEK`; a service that cannot read it does not start.
+  set, so a cookie signed before a key rotation still verifies. The set is read from Redis and unwrapped with `KEYGRIP_KEK`; a
+  service that cannot read it at boot does not start.
+- **A rotation needs no restart.** The record is read again every 10 seconds (`KEYGRIP_POLL_MS`): a new key verifies as soon as it
+  is read and signs 60 seconds after it was created (`KEYGRIP_SIGN_DELAY_MS`), and a retired key stops verifying. A read that
+  fails is reported and keeps the last keys. `yarn keygrip status` in `qpanel-db-setup` lists the version each service holds. A new
+  `KEYGRIP_KEK` comes from the environment, so it still needs a restart.
 - **The new cookie** is `refresh_token=<uuid>` plus its signature, set by `ctx.cookies` with the app's keys: `httpOnly`,
   `SameSite=Strict`, `Secure` off (nginx adds it), no `path` override, `maxAge` of 90 days. That is only the browser's ceiling: the
   session itself ends at its cap.
@@ -129,9 +133,10 @@ The hooks and the tests never ask Infisical: they read the shell and the env fil
 
 Every unexpected failure (a masked `500`, an audit row that could not be written, an idle PostgreSQL client, an uncaught exception or
 rejection, a failed boot or shutdown) is logged and, with a `DSN`, sent to Sentry. The refusals of a refresh (`4xx`) are not sent. The
-options and the scrubber are qpanel-common's (`observability/sentry`), and `src/observability.mts` takes the text out of every error
+options and the scrubber are qpanel-common's (`observability/sentry`), whose `withholdText` takes the text out of every error
 event first: **no exception message, message, extra, breadcrumb, request, user or transaction leaves the service**, only the class of
-the error, the stack frames and the runtime. The service adds no tag, extra or request data. koa-utils reports its Redis client's
+the error, the stack frames and the runtime. No session is sent, neither for a request nor for the process. The service adds no
+tag, extra or request data. koa-utils reports its Redis client's
 connection errors through the same SDK, so they lose their text too. `NODE_ENV` is the Sentry environment. A process about to exit
 waits at most 2 s for the events still held. Without a `DSN`, Sentry is not started and nothing is sent.
 
@@ -159,8 +164,8 @@ the way exits 1. A failed boot exits 1.
 | Path | What |
 |---|---|
 | `src/main.mts`, `src/instrument.mts` | the process entry points: wiring only, exempt from coverage and mutation |
-| `src/start.mts` | boots the service: config, Redis, the Keygrip record, PostgreSQL, the server; returns `{ port, stop }` |
-| `src/server.mts` | the Koa app, `/health`, the POST-only endpoint, Apollo with `csrfPrevention`, the error handler |
+| `src/start.mts` | boots the service: config, Redis, the Keygrip record and its watch, PostgreSQL, the server; returns `{ port, stop }` |
+| `src/server.mts`, `src/httpErrors.mts` | the Koa app, `/health`, the POST-only endpoint, Apollo with `csrfPrevention`, the error handler and what it answers |
 | `src/graphql/` | the schema, the `refresh` resolver, the error mapping |
 | `src/auth/` | the cookie reader and the claims read |
 | `src/audit/` | the `refresh_reuse_detected` row |

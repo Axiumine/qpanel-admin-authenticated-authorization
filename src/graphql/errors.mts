@@ -15,7 +15,7 @@ import { recordRefreshReuse, type RequestOrigin } from '../audit/refreshReuse.mt
 import type { Report } from '../report.mts'
 
 export interface FailureDeps {
-  db: Pick<Kysely<Database>, 'insertInto'>
+  db: Kysely<Database>
   report: Report
 }
 

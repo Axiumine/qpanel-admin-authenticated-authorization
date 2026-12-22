@@ -27,6 +27,11 @@ marker in Redis): a middleware that ran for every request to the endpoint would 
 `ping`, and the real refresh a moment later would lose the race. The resolver runs after the document has been parsed, validated and
 found to be `refresh`.
 
+⚠️ **One `Keygrip` for the life of the service.** `keygrip` keeps a reference to the array it is given, and
+`createKeygripRing` of qpanel-common replaces its content when `watchKeygrip` hands over a new key set. Never copy that array or build a second
+`Keygrip`: a rotation would stop reaching the cookies. A key younger than `KEYGRIP_SIGN_DELAY_MS` verifies and does not sign, and
+the watch does not call again when the delay ends: the timer of the ring does.
+
 ## Errors, logging and error reporting
 
 ⚠️ **Errors never say which check failed.** A refused token is 498 for all four reasons (`missing`, `replayed`, `capReached`,
@@ -35,9 +40,15 @@ found to be `refresh`.
 class name or a message to any answer.
 
 ⚠️ **Nothing that reveals a token goes anywhere.** Not the log (`reportError` prints the error's class and what failed, never a
-message), not Sentry (no error text, request, user or transaction leaves: `withholdText` in `src/observability.mts`, then qpanel-common's scrubber),
+message), not Sentry (no error text, request, user or transaction leaves: qpanel-common's `withholdText`, then its scrubber),
 not the audit row (`detail` is `{"adminId"}`, `entity_id` is the family id, which is a random UUID). Semgrep's `qpanel-no-log-credential`
 and `qpanel-no-credential-in-error` fail the build on the obvious mistakes.
+
+⚠️ **Sentry gets events alone.** No session is sent, neither for a request nor for the process: `withoutSessionIntegrations`
+takes out the process one, so `integrations` in `src/observability.mts` must stay a function (a test reads the envelope types).
+
+⚠️ **The error handler is `createKoaErrorHandler` with `src/httpErrors.mts`**, as in the other services. koa-utils'
+`tdwKoaErrorHandler` sends 4xx errors to Sentry in development: do not put it back.
 
 ⚠️ **A process error is one line.** `src/instrument.mts` installs `watchUncaught` first: one line with the error's name, events flushed,
 exit 1. The SDK's rejection mode stays `'none'`, and Apollo keeps `stopOnTerminationSignals: false`.
@@ -119,5 +130,3 @@ Marked `// TODO(common):` in the source; each is a candidate for a later qpanel-
 - **Claims in the refresh hash.** `resolveRefreshSession` asks for `readClaims(adminId)`, so this service reads the `admin` row on
   every refresh and needs PostgreSQL for it. If login stored the claims in the refresh hash, the service would need PostgreSQL for
   the audit write alone.
-- **`withholdText`** (`src/observability.mts`) is copied in the four services; it belongs in qpanel-common's `observability/sentry`.
-- **A live Keygrip reload.** The key set is read once, at boot, so a rotation reaches this service at its next restart.
