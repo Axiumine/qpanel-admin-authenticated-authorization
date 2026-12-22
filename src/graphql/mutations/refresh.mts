@@ -1,7 +1,7 @@
-import { setLoginCookies } from '@axiumine/koa-utils/lib/setLoginCookies'
 import type { Database } from '@axiumine/qpanel-common/db/schema'
 import type { SigningKeyspace } from '@axiumine/qpanel-common/session/keyspace'
 import { resolveRefreshSession, rotateSession } from '@axiumine/qpanel-common/session/lifecycle'
+import { sessionCapRemainingSeconds } from '@axiumine/qpanel-common/session/lifetime'
 import type { SessionStore } from '@axiumine/qpanel-common/session/sessionData'
 import { GraphQLNonNull } from 'graphql'
 import type Keygrip from 'keygrip'
@@ -9,6 +9,7 @@ import type { Kysely } from 'kysely'
 
 import { type ReadClaims } from '../../auth/adminClaims.mts'
 import { readPresentedAccessToken, readRefreshToken } from '../../auth/credentials.mts'
+import { type CookieContext, setRefreshCookie } from '../../auth/refreshCookie.mts'
 import type { Report } from '../../report.mts'
 import type { ResolverContext } from '../context.mts'
 import { failRefresh } from '../errors.mts'
@@ -43,7 +44,7 @@ export interface RefreshResult {
  * - The one-shot rotation, the 10-second grace window, the reuse detection, the two rate limits and the session cap are all
  *   `qpanel-common`'s (`resolveRefreshSession`, `rotateSession`); nothing here re-implements them.
  * - **The cap is never extended**: the lineage (`originalLogin`, `sessionCapDays`) is carried through every rotation, and the
- *   cookie's own 90-day `maxAge` is only a ceiling for the browser.
+ *   new cookie's `maxAge` is what is left of that cap, so a browser drops it when the session ends.
  * - `presentedAccessToken` is the access token the call arrived with, so that the rotation can retire it. A page reload
  *   has none, which is the ordinary case.
  */
@@ -57,7 +58,11 @@ export function createRefreshResolver(deps: RefreshDeps) {
         presentedAccessToken: readPresentedAccessToken(http.request.header.authorization)
       })
 
-      setLoginCookies(http as unknown as Parameters<typeof setLoginCookies>[0], next.refreshToken)
+      setRefreshCookie(
+        http as unknown as CookieContext,
+        next.refreshToken,
+        sessionCapRemainingSeconds(session.originalLogin, session.sessionCapDays, Date.now()) * 1000
+      )
 
       return { status: true, accessToken: next.accessToken }
     } catch (error) {

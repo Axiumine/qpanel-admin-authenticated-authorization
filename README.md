@@ -41,8 +41,8 @@ access:<uuid>`. A page reload has no access token: that is the ordinary case, an
   fails is reported and keeps the last keys. `yarn keygrip status` in `qpanel-db-setup` lists the version each service holds. A new
   `KEYGRIP_KEK` comes from the environment, so it still needs a restart.
 - **The new cookie** is `refresh_token=<uuid>` plus its signature, set by `ctx.cookies` with the app's keys: `httpOnly`,
-  `SameSite=Strict`, `Secure` off (nginx adds it), no `path` override, `maxAge` of 90 days. That is only the browser's ceiling: the
-  session itself ends at its cap.
+  `SameSite=Strict`, `Secure` off (nginx adds it), no `path` override, and a `maxAge` of what is left of the session's cap (1 day, or 30 with `rememberMe`, counted from the login),
+  so a browser drops it when the session ends. `src/auth/refreshCookie.mts` overrides koa-utils' fixed 90 days.
 - **The rotation is one-shot**: the old refresh token is tombstoned and deleted, the new pair is filed into the same session
   family. The presented access token and the access token recorded with the session are both retired. A session ended while the
   rotation runs (a logout, a password change) is refused like any other: nothing new stays behind, and the answer is 498.
