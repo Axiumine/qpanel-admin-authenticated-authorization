@@ -33,6 +33,7 @@ export async function recordRefreshReuse(
     entityType: 'session_family',
     entityId: event.familyId,
     client: describeClient(origin.ip, origin.userAgent ?? ''),
-    detail: event.adminId === undefined ? {} : { adminId: event.adminId }
+    // JSON.stringify, in writeAuditEvent, leaves out an undefined value: an event without an admin id stores `{}`.
+    detail: { adminId: event.adminId } as Record<string, string>
   })
 }
