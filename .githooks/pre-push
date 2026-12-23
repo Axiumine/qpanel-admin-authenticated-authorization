@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Four light gates, all blocking:
-#   1. semgrep   — SAST: vendored rules, native binary, offline (yarn semgrep:ci)
-#   2. trivy     — dependency advisories, HIGH+ , production tree only
-#   3. lint      — eslint + prettier --check over the whole tree (yarn lint:check)
-#   4. types     — test/ type-checked too, not just src/ (yarn typecheck)
+# Two light gates, all blocking:
+#   1. lint      — eslint + prettier --check over the whole tree (yarn lint:check)
+#   2. types     — test/ type-checked too, not just src/ (yarn typecheck)
+#
+# The SAST (semgrep), the dependency advisories (trivy) and every test run in CI on every pull request
+# and on main (.github/workflows/gates.yml), not here: a hook takes about a minute at most.
 #
 # Soft hooks (owner, 2026-12-22): no test runs here. The tests with 100% coverage run in CI on every pull request and on main;
 # mutation testing (100) and Qodana run in CI on a `v*` tag only.
@@ -21,7 +22,7 @@
 # gate on the wrong runtime and fails, if it fails, under whatever banner that gate
 # prints, which is never what went wrong.
 #
-# A documentation-only push runs gates 1 to 3 alone (ADR-032 of the workspace, .githooks/docs-only.sh): a change
+# A documentation-only push runs gate 1 alone (ADR-032 of the workspace, .githooks/docs-only.sh): a change
 # to nothing but a root *.md or a docs/**/*.md changes nothing the type gate reads.
 #
 # Pre-scaffold: while the repo has no package.json there is nothing to gate, and the hook
@@ -46,8 +47,8 @@ cd "$(git rev-parse --show-toplevel)"
 # This tree's env file, or the main working tree's for a linked worktree without one: a path, never a value.
 ENV_FILE="$(qpanel_env_file .env "$PWD")"
 
-# git hands a pre-push hook one line per pushed ref on stdin, and this is the one place that reads them. Gates 1 to 3
-# alone run when every line moves a branch from the commit the remote has to one that differs in documentation only. A
+# git hands a pre-push hook one line per pushed ref on stdin, and this is the one place that reads them. Gate 1
+# alone runs when every line moves a branch from the commit the remote has to one that differs in documentation only. A
 # tag, a new or deleted branch, a forced push, an error or a run by hand: every gate.
 DOCS_ONLY=''
 if qpanel_push_docs_only; then
@@ -61,7 +62,7 @@ fi
 # mode.
 # ---------------------------------------------------------------------------
 if [ ! -f package.json ]; then
-	echo 'pre-push: no package.json yet — the semgrep, trivy, lint and type gates start once it exists. Nothing to gate here; pushing.'
+	echo 'pre-push: no package.json yet — the lint and type gates start once it exists. Nothing to gate here; pushing.'
 	exit 0
 fi
 
@@ -160,198 +161,7 @@ MSG
 	exit 1
 fi
 
-# ---------------------------------------------------------------------------
-# Gate 1 — Semgrep (SAST). The tests in CI ask whether the code is tested;
-# this one asks whether it is safe. Deliberately push-only: a hook paid per commit
-# is a hook that gets bypassed out of habit. Push is the layer that matters anyway —
-# it is the only one that ever sees a merge commit.
-#
-# It runs FIRST because it is by far the cheapest of the four, so a rule violation is
-# reported in seconds.
-#
-# `semgrep:ci` is the --error variant of `yarn semgrep`: exit 1 on any finding,
-# plus a SARIF at semgrep.sarif (gitignored). It runs the NATIVE semgrep binary —
-# developer machines need no container for it. Every rule is vendored
-# under semgrep/, so the verdict is offline and reproducible; the two environment
-# variables below keep it so, because without a container's `--network none`
-# nothing else would stop the binary from phoning home for metrics or a version
-# check.
-#
-# It runs the semgrep rules vendored under semgrep/ plus semgrep/custom.yml, whose
-# rules are qPanel's own — plaintext secrets, tokens and the master key never
-# reach a log or an error message.
-#
-# Bypass: `SKIP_SEMGREP=1 git push` — for a broken install, never for a finding.
-# ---------------------------------------------------------------------------
-
-if [ -n "${SKIP_SEMGREP:-}" ]; then
-	echo 'pre-push [1/4]: Semgrep gate skipped — SKIP_SEMGREP is set.' >&2
-else
-	# $1 = what is wrong, $2… = the command(s) that fix it. A missing prerequisite
-	# blocks; it never warns and continues. A gate that steps aside when it cannot
-	# run is not a gate, it is the hole this hook exists to close, one condition lower.
-	semgrep_block() {
-		local reason="$1"
-		shift
-		{
-			echo
-			echo '────────────────────────────────────────────────────────────────────────────'
-			echo "PUSH BLOCKED — $reason"
-			echo
-			echo 'Fix it with:'
-			echo
-			printf '    %s\n' "$@"
-			echo
-			echo 'Bypass once (every other gate still runs): SKIP_SEMGREP=1 git push'
-			echo '────────────────────────────────────────────────────────────────────────────'
-		} >&2
-		exit 1
-	}
-
-	# An absent ruleset is not an empty ruleset: `--config semgrep/` on a missing
-	# directory is an error, but a half-restored one would scan with whatever
-	# survived and report 0 findings, which reads exactly like a pass.
-	[ -d semgrep ] ||
-		semgrep_block 'semgrep/ is missing from the repo root — every rule this gate runs is vendored there.' \
-			'git checkout semgrep'
-
-	command -v semgrep > /dev/null 2>&1 ||
-		semgrep_block 'semgrep not found in PATH — the scan runs the native binary.' \
-			'# install it, then push again:' \
-			'pipx install semgrep' \
-			'# https://semgrep.dev/docs/getting-started/'
-
-	SEMGREP_VERSION="$(semgrep --version 2> /dev/null | head -n 1 || true)"
-
-	echo "pre-push [1/4]: running the SAST gate (semgrep ${SEMGREP_VERSION:-unknown version})…"
-
-	if ! SEMGREP_SEND_METRICS=off SEMGREP_ENABLE_VERSION_CHECK=0 yarn semgrep:ci; then
-		cat >&2 <<'MSG'
-
-────────────────────────────────────────────────────────────────────────────
-PUSH BLOCKED — Semgrep found something, or the scan could not run.
-
-Every finding is printed above and repeated in semgrep.sarif. Read the rule id
-first, then the code it matched:
-
-  1. A true positive is fixed in the source, never in the ruleset.
-  2. A genuine false positive gets an inline `// nosemgrep: <rule-id>` with the
-     reason written on the line above it. Never a bare `// nosemgrep`, which
-     silences every rule on that line, and never an edit to semgrep/vendor/ —
-     that is a frozen registry snapshot which vendor/refresh.sh will restore.
-
-Re-run `yarn semgrep` for the human-readable report, then push again.
-────────────────────────────────────────────────────────────────────────────
-MSG
-		exit 1
-	fi
-
-	echo 'pre-push [1/4]: Semgrep clean.'
-fi
-
-# ---------------------------------------------------------------------------
-# Gate 2 — Trivy (dependency advisories). Gate 1 asks whether the code this repo
-# wrote is safe; this one asks whether the code it installed is. It is the only
-# gate that queries an advisory feed, so nothing else answers the question. A
-# security check that cannot report is indistinguishable from a passing one.
-#
-# Not `yarn audit`: `npm audit` needs a package-lock.json this workspace does not have, and `yarn npm audit` sends the whole dependency tree
-# to a registry endpoint. Trivy reads yarn.lock natively, Yarn 4 format included, and offline apart from its advisory database.
-#
-# ⚠️ It suppresses devDependencies by default, and that is the property that makes
-# this gate keepable rather than the one everybody learns to bypass: an advisory
-# in something only `yarn build` ever loads does not block a push. HIGH and
-# CRITICAL only.
-#
-# ⚠️ --skip-dirs .stryker-tmp is load-bearing. A crashed mutation run leaves a
-# sandbox behind holding a COPY of yarn.lock as it was that day, and trivy reports
-# it as a second target with the same weight as the real one — a finding about a
-# file nobody installs from.
-#
-# It runs the NATIVE trivy binary. The vulnerability database is a 100 MB+ download
-# cached under ~/.cache/trivy, so only the first run on a machine pays for it, and
-# it updates itself: a tree that is clean today can go red tomorrow with no commit
-# in between. That is the gate working, not flaking.
-#
-# Bypass: `SKIP_TRIVY=1 git push` — for a network outage, never for a finding.
-# ---------------------------------------------------------------------------
-
-if [ -n "${SKIP_TRIVY:-}" ]; then
-	echo 'pre-push [2/4]: dependency-advisory gate skipped — SKIP_TRIVY is set.' >&2
-else
-	# Same contract as the SAST gate above: a missing prerequisite blocks, it never
-	# warns and continues. A gate that steps aside when it cannot run is not a gate.
-	trivy_block() {
-		local reason="$1"
-		shift
-		{
-			echo
-			echo '────────────────────────────────────────────────────────────────────────────'
-			echo "PUSH BLOCKED — $reason"
-			echo
-			echo 'Fix it with:'
-			echo
-			printf '    %s\n' "$@"
-			echo
-			echo 'Bypass once (every other gate still runs): SKIP_TRIVY=1 git push'
-			echo '────────────────────────────────────────────────────────────────────────────'
-		} >&2
-		exit 1
-	}
-
-	# An absent lockfile is not an empty one: trivy would find no language-specific
-	# file, report nothing and exit 0, which reads exactly like a clean tree.
-	[ -f yarn.lock ] ||
-		trivy_block 'yarn.lock is missing from the repo root — the scan would have nothing to read and would pass.' \
-			'git checkout yarn.lock'
-
-	command -v trivy > /dev/null 2>&1 ||
-		trivy_block 'trivy not found in PATH — the scan runs the native binary.' \
-			'# install it, then push again:' \
-			'https://trivy.dev/latest/getting-started/installation/'
-
-	TRIVY_VERSION="$(trivy --version 2> /dev/null | head -n 1 || true)"
-
-	echo "pre-push [2/4]: checking dependency advisories (${TRIVY_VERSION:-trivy, unknown version})…"
-
-	# --db-repository is not a preference: from here mirror.gcr.io answers 404 for
-	# the database layer and trivy treats that as fatal rather than falling back to
-	# its second source.
-	if ! trivy fs \
-		--db-repository ghcr.io/aquasecurity/trivy-db:2 \
-		--scanners vuln \
-		--skip-dirs node_modules \
-		--skip-dirs .stryker-tmp \
-		--skip-dirs .qodana \
-		--severity HIGH,CRITICAL \
-		--exit-code 1 \
-		--skip-version-check \
-		.; then
-		cat >&2 <<'MSG'
-
-────────────────────────────────────────────────────────────────────────────
-PUSH BLOCKED — a HIGH or CRITICAL advisory in the production tree, or the scan
-could not run. Both exit 1; the output above says which.
-
-Every finding is printed with its CVE id, the version installed and the version
-that fixes it. In order:
-
-  1. Upgrade the dependency. If it is transitive, `yarn why <name>` names the one
-     that pulls it in, and that is the one to move.
-  2. If the package is only ever loaded by the toolchain, it belongs in
-     devDependencies — moving it there is the fix, and the scan stops seeing it.
-  3. Only when there is no upgrade path: a `.trivyignore` entry, one line per CVE
-     id, with a comment naming the reason it was accepted. Reviewed, per finding,
-     dated. Never a --severity edit, never a blanket ignore.
-────────────────────────────────────────────────────────────────────────────
-MSG
-		exit 1
-	fi
-
-	echo 'pre-push [2/4]: no HIGH or CRITICAL advisory in the production tree.'
-fi
-
-echo "pre-push [3/4]: checking lint and formatting (yarn lint:check)…"
+echo "pre-push [1/2]: checking lint and formatting (yarn lint:check)…"
 
 if ! yarn lint:check; then
 	cat >&2 <<'MSG'
@@ -379,7 +189,7 @@ if [ -n "$DOCS_ONLY" ]; then
 	exit 0
 fi
 
-echo "pre-push [4/4]: type-checking (yarn typecheck)…"
+echo "pre-push [2/2]: type-checking (yarn typecheck)…"
 
 if ! yarn typecheck; then
 	cat >&2 <<'MSG'

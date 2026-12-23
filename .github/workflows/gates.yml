@@ -1,11 +1,14 @@
-# The gates of this package, run on GitHub: the light gates the .githooks/ hooks run locally, the tests with 100% coverage on
-# every pull request and on main, and mutation testing on a `v*` tag only (owner, 2026-12-22).
+# The gates of this package, run on GitHub: lint and types as the .githooks/ hooks run them, SAST, advisories, the
+# tests with 100% coverage on every pull request and on main, and mutation testing on a `v*` tag only (owner, 2026-12-22).
 #
 # ⚠️ Every job but `approval` runs on the owner's self-hosted runners and never on a GitHub-hosted image:
 # `runs-on: [self-hosted, Linux, X64]`. `approval` only echoes: it runs on the org runner `app1`, and on
 # `ubuntu-24.04` for a pull request from a fork (parent ADR-060). The runners never use the
 # LAN: they install straight from npmjs.org, with no token: every qPanel package is public
 # (parent ADR-045, ADR-048). This file references no secret.
+#
+# ⚠️ The one other exception: the jobs of a Dependabot pull request run on the CI runners outside the LAN,
+# `runs-on: dependabot-ci`.
 #
 # ⚠️ The job id and name `gates` must not be renamed: a branch protection rule, the day
 # the plan allows one, refers to it by that exact string.
@@ -14,12 +17,8 @@
 #
 # ⚠️ Every `uses:` is pinned to a commit SHA, not a tag: a tag is mutable.
 #
-# The pre-push gates run here, in the hook's own order, then the tests. What does not run in this job:
-#
-#   Qodana    — needs a JetBrains Cloud token this repository does not hold. It stays
-#               a local-only gate; the hook is still the only place it runs.
-#   contract  — `yarn test:contract`, declared by qpanel-common alone. It stays hook-only:
-#               this workflow does not run it.
+# SAST, advisories, lint and types run here, then the tests: no hook runs a scan or a test. Qodana is the job of its own
+# below, on a tag. `yarn test:contract` is declared by qpanel-common alone, and its gates.yml runs it.
 #
 # ⚠️ This copy is NOT byte-identical to the other packages' one: this service's integration suite (`test/integration/`, part of
 # `yarn test:cov` and `yarn test:mutation`) boots the real server against PostgreSQL and a Redis CLUSTER, as the roles the
@@ -85,7 +84,8 @@ jobs:
     name: gates
     needs: approval
     if: ${{ !cancelled() && (needs.approval.result == 'success' || needs.approval.result == 'skipped') }}
-    runs-on: [self-hosted, Linux, X64]
+    # Dependabot pull requests run on the CI runners outside the LAN (label dependabot-ci).
+    runs-on: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot-ci' || fromJSON('["self-hosted","Linux","X64"]') }}
     # ⚠️ 120: an exceeded `timeout-minutes` reports as `cancelled`, never as `failure`, which
     # reads like somebody pressed a button rather than like a budget running out. Mutation is the
     # slow gate, and a runner can be several times slower at Stryker than the workstation the
@@ -423,7 +423,7 @@ jobs:
             echo "coverage=$coverage"
           } >> "$GITHUB_OUTPUT"
 
-      # Native semgrep, as in the hook. The rules are vendored under semgrep/, and the two
+      # Native semgrep, here alone: no hook runs it. The rules are vendored under semgrep/, and the two
       # variables keep the run offline: nothing else would stop the binary from phoning home.
       - name: Gate 1 - SAST (yarn semgrep:ci)
         if: steps.scaffold.outputs.present == 'true'
@@ -432,8 +432,8 @@ jobs:
           SEMGREP_ENABLE_VERSION_CHECK: '0'
         run: yarn semgrep:ci
 
-      # The hook's trivy invocation, flag for flag, with the native binary the runner host
-      # carries. --skip-dirs .stryker-tmp is load-bearing there and harmless here.
+      # The native trivy binary the runner host carries, here alone: no hook runs it. --skip-dirs .stryker-tmp keeps the
+      # copy of yarn.lock that a crashed mutation run leaves behind out of the scan.
       - name: Gate 2 - dependency advisories (trivy)
         if: steps.scaffold.outputs.present == 'true'
         run: |

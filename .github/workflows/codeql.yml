@@ -1,11 +1,11 @@
 # CodeQL — the only static-analysis tool OpenSSF Scorecard's SAST check actually
 # recognises for TypeScript.
 #
-# ⚠️ This does NOT replace the semgrep gate in .githooks/pre-push. Scorecard's SAST
+# ⚠️ This does NOT replace the semgrep gate of gates.yml. Scorecard's SAST
 # check matches tool names, never scan results: it looks for the literal
 # `github/codeql-action/analyze` step (or sonar/snyk/pysa/qodana/hadolint), and has no
 # entry for semgrep and no "a SARIF was uploaded" path at all. The vendored semgrep
-# rules keep running locally before every push; this workflow exists alongside them,
+# rules keep running there on every pull request; this workflow exists alongside them,
 # for the bug classes CodeQL's dataflow engine reaches and a pattern matcher does not.
 #
 # ⚠️ It is skipped on a private repository. CodeQL uploads its results to GitHub code
@@ -35,7 +35,8 @@ jobs:
   analyze:
     name: Analyze JavaScript and TypeScript
     if: ${{ !github.event.repository.private }}
-    runs-on: ${{ github.event.pull_request.head.repo.fork && fromJSON('["ubuntu-24.04"]') || fromJSON('["app1","codeql"]') }}
+    # Dependabot pull requests run on the CI runners outside the LAN (label dependabot-ci).
+    runs-on: ${{ github.event.pull_request.head.repo.fork && fromJSON('["ubuntu-24.04"]') || github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot-ci' || fromJSON('["app1","codeql"]') }}
     permissions:
       security-events: write
       contents: read

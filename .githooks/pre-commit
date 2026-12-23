@@ -7,7 +7,7 @@
 #   0. a working-tree env line the parsers here disagree on -> block
 #   1. staged PATH looks like a secret file             -> block
 #   2. staged ADDED LINES contain a high-entropy secret -> block
-#   3. eslint or prettier is not clean                  -> block  (see below)
+#   3. eslint or prettier refuses a staged file         -> block  (see below)
 #
 # Soft hooks (owner, 2026-12-22): no types and no tests here. The types run in pre-push, the tests with 100% coverage in CI on
 # every pull request and on main, mutation testing and Qodana in CI on a `v*` tag only.
@@ -337,39 +337,35 @@ if [ ! -f package.json ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# Gate 3 — lint and formatting, the same bar as CI, before the commit instead of after the push.
+# Gate 3 — lint and formatting of the staged files, as they are in the working tree.
 #
-# `yarn lint` would rewrite the file anyway, so a commit that skips the check lands source that the next lint run
-# immediately changes — and the check covers the whole tree, configs and tests included, not just src/.
+# Only what this commit touches, so the hook stays light. pre-push and CI (gates.yml) run `yarn lint:check` over the
+# whole tree, so a change of configuration that turns another file red is still caught.
 #
-# Qodana runs once per release in CI (parent ADR-057); there is no local Qodana gate.
+# The types run in pre-push. Semgrep, trivy and the tests with 100% coverage run in CI on every pull request and on main;
+# mutation testing and Qodana run in CI on a `v*` tag only.
 #
 # Bypass: `git commit --no-verify` (whole hook).
 # ---------------------------------------------------------------------------
 
-# Only these can move a verdict: sources and tests, the dependency manifests, the test and lint configs, and the hooks
-# themselves. Deletions count, so D stays in the filter.
-#
-# eslint.config.js and the two prettier files are in the list because the lint
-# gate reads them: an edit there changes the verdict for every file in the tree
-# without appearing in any of them. They were missing for as long as lint was not
-# gated here, which is how eight commits widening the eslint `ignores` block each
-# ran no gate at all — the change that most needed checking was the one that
-# skipped every check.
-RELEVANT_PATHS='^(src/|test/|semgrep/|\.githooks/|package\.json$|yarn\.lock$'
-RELEVANT_PATHS+='|vitest[^/]*\.mts$|tsconfig[^/]*\.json$|stryker\.config\.mjs$'
-RELEVANT_PATHS+='|eslint\.config\.m?[jt]s$|\.prettier(rc|ignore)$|coverage-exempt\.txt$|scripts/coverage-audit\.mjs$)'
-
-# Same reasoning as the secret guard's list above: unguarded, a failed `git diff` is
-# indistinguishable from an empty one, and the empty one is the branch that exits 0 having
-# run no gate at all — the loudest possible failure would be reported as the quietest pass.
-if ! STAGED="$(git diff --cached --name-only --diff-filter=ACMRD)"; then
+# The list goes to a file so that the status read is git's own: a failed `git diff` must not look like an empty one,
+# which is the branch that exits 0 having run no gate.
+STAGED_LIST="$(mktemp)" || exit 1
+trap 'rm -f "$STAGED_LIST"' EXIT
+if ! git diff --cached --name-only --diff-filter=ACMR -z > "$STAGED_LIST"; then
 	echo 'pre-commit: `git diff --cached` failed — refusing to commit rather than skip every gate.' >&2
 	exit 1
 fi
 
-if [ -z "$STAGED" ] || ! grep -Eq "$RELEVANT_PATHS" <<< "$STAGED"; then
-	echo 'pre-commit: no source/test/config changes staged — lint gate skipped.'
+# Regular files only: prettier refuses a symbolic link named on its command line, and a submodule is a folder. git runs
+# this hook at the top of the working tree, where these paths start.
+STAGED=()
+while IFS= read -r -d '' file; do
+	if [ -f "$file" ] && [ ! -L "$file" ]; then STAGED+=("$file"); fi
+done < "$STAGED_LIST"
+
+if [ "${#STAGED[@]}" -eq 0 ]; then
+	echo 'pre-commit: no file to lint is staged — lint gate skipped.'
 	exit 0
 fi
 
@@ -447,20 +443,20 @@ if ! command -v yarn > /dev/null 2>&1; then
 		'npm install -g corepack@0.36.0 && corepack enable'
 fi
 
-echo 'pre-commit: checking lint and formatting (yarn lint:check)…'
+echo 'pre-commit: checking lint and formatting of the staged files…'
 
-if ! yarn lint:check; then
+lint_failed=0
+yarn eslint --no-warn-ignored -- "${STAGED[@]}" || lint_failed=1
+yarn prettier --check --ignore-unknown --no-error-on-unmatched-pattern -- "${STAGED[@]}" || lint_failed=1
+
+if [ "$lint_failed" -ne 0 ]; then
 	cat >&2 << 'EOF'
 
-pre-commit: BLOCKED — eslint or prettier is not clean.
+pre-commit: BLOCKED — eslint or prettier is not clean on the staged files.
 
-`lint:check` is `yarn lint` without the writes: eslint over the whole tree, then
-`prettier --check` over the same. Whole tree, not src/ — the tests, the configs
-and the yaml are in scope too, which is where drift used to sit unnoticed.
-
-Fix it with `yarn lint`, then stage what it rewrote. Never silence a rule to get
-past this: a path that belongs to neither tool belongs in .prettierignore or in
-the `ignores` block of eslint.config.js, with the reason next to it.
+Fix it with `yarn lint`, then stage what it rewrote. Never silence a rule to get past
+this: a path that belongs to neither tool belongs in .prettierignore or in the
+`ignores` block of the eslint config, with the reason next to it.
 
 Bypass once (pre-push still gates): git commit --no-verify
 EOF
