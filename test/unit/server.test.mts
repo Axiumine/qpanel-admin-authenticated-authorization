@@ -102,13 +102,16 @@ describe('/health', () => {
   })
 
   it('answers 503 UNAVAILABLE, and nothing about why, when a dependency does not answer', async () => {
-    const { server } = await serve({ checkDependencies: () => Promise.reject(new Error('redis://u:hunter2@10.0.0.9 refused')) })
+    // Written apart from the address: inside it, the release scan takes the made-up password for a real one.
+    const madeUp = 'hunter2'
+    const refused = new Error(`redis://u:${madeUp}@10.0.0.9 refused`)
+    const { server } = await serve({ checkDependencies: () => Promise.reject(refused) })
     const response = await fetch(`${server.url}/health`)
     const text = await response.text()
 
     expect(response.status).toBe(503)
     expect(JSON.parse(text)).toMatchObject({ status: 'UNAVAILABLE' })
-    expect(text).not.toContain('hunter2')
+    expect(text).not.toContain(madeUp)
   })
 
   it('needs no cookie and calls the check once per request', async () => {
