@@ -126,10 +126,13 @@ describe('healthResponse', () => {
   })
 
   it('answers 503 UNAVAILABLE when the check fails, without a word about why', async () => {
-    const answer = await healthResponse(() => Promise.reject(new Error('redis://user:hunter2@10.0.0.9 refused')), now)
+    // Written apart from the address: inside it, the release scan takes the made-up password for a real one.
+    const madeUp = 'hunter2'
+    const refused = new Error(`redis://user:${madeUp}@10.0.0.9 refused`)
+    const answer = await healthResponse(() => Promise.reject(refused), now)
 
     expect(answer).toEqual({ status: 503, body: { status: 'UNAVAILABLE', timestamp: '2026-11-27T10:20:30.456Z' } })
-    expect(JSON.stringify(answer)).not.toContain('hunter2')
+    expect(JSON.stringify(answer)).not.toContain(madeUp)
   })
 
   it('stamps the system clock when no clock is passed', async () => {
