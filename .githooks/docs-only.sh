@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # docs-only — is a change documentation only? (ADR-032)
 #
-# In a package repository a documentation-only change runs semgrep, trivy and lint/format, and skips the gates that type,
-# test or build: in the pre-push hook and in .github/workflows/gates.yml. Documentation is a root-level `*.md` or a
+# In a package repository a documentation-only change skips the gates that type, test or build: the pre-push hook runs
+# lint/format alone, and .github/workflows/gates.yml semgrep, trivy and lint/format. Documentation is a root-level `*.md` or a
 # `docs/**/*.md`, added or modified as a plain file. Everything here fails closed: what cannot be proved to be
 # documentation, an error included, runs every gate.
 #

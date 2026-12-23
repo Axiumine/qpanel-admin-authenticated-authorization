@@ -186,13 +186,14 @@ test:mutation` (Stryker, break at 100) is run by CI on a `v*` tag only, never by
   service is not involved and the `admin` row is never written. The audit rows the tests write stay: the app role cannot delete
   them, and each test uses a family id of its own.
 
-Hooks: `.githooks/` runs no test (owner, 2026-12-22): `pre-commit` is the secret guard and lint, `pre-push` semgrep, trivy,
-lint and types. CI (`.github/workflows/gates.yml`, on the self-hosted runners) runs `yarn test:cov` on every pull request and on
+Hooks: `.githooks/` runs no test and no scan: `pre-commit` is the secret guard and lint of the staged files, `pre-push` lint and
+types. CI (`.github/workflows/gates.yml`, on the self-hosted runners) runs semgrep, trivy and `yarn test:cov` on every pull request and on
 `main`, and `yarn test:mutation` on a `v*` tag only; run `yarn test:cov` yourself before a push. Qodana runs once per release
 in CI (parent ADR-057); there is no local Qodana gate.
+A Dependabot pull request runs its jobs on the CI runners outside the LAN (label `dependabot-ci`).
 
-A documentation-only change (a root `*.md` or a `docs/**/*.md`, added or edited) skips the slow gates: `pre-push` and CI run semgrep,
-trivy and lint only (workspace ADR-032, `.githooks/docs-only.sh`). Anything else runs every gate.
+A documentation-only change (a root `*.md` or a `docs/**/*.md`, added or edited) skips the slow gates: `pre-push` runs lint
+alone, CI semgrep, trivy and lint (workspace ADR-032, `.githooks/docs-only.sh`). Anything else runs every gate.
 
 ### CI and the schema it needs
 
