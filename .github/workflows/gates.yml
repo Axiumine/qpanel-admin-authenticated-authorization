@@ -1,9 +1,9 @@
 # The gates of this package, run on GitHub: lint and types as the .githooks/ hooks run them, SAST, advisories, the
 # tests with 100% coverage on every pull request and on main, and mutation testing on a `v*` tag only (owner, 2026-12-22).
 #
-# ⚠️ Every job but `approval` runs on the owner's self-hosted runners and never on a GitHub-hosted image:
-# `runs-on: [self-hosted, Linux, X64]`. `approval` only echoes: it runs on the org runner `app1`, and on
-# `ubuntu-24.04` for a pull request from a fork (parent ADR-060). The runners never use the
+# ⚠️ Every job runs on the owner's self-hosted runners and never on a GitHub-hosted image:
+# `runs-on: [self-hosted, Linux, X64]`. One exception: `approval`, which only echoes, runs on
+# `ubuntu-24.04` for a pull request from a fork (parent ADR-082). The runners never use the
 # LAN: they install straight from npmjs.org, with no token: every qPanel package is public
 # (parent ADR-045, ADR-048). This file references no secret.
 #
@@ -73,7 +73,7 @@ jobs:
     # Only a pull request from a fork waits (parent ADR-073). One from a branch of this repository is by the owner, the assistant or
     # Dependabot, which waits 7 days before it proposes a new release (`cooldown` in dependabot.yml).
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: ${{ github.event.pull_request.head.repo.fork && fromJSON('["ubuntu-24.04"]') || fromJSON('["app1"]') }}
+    runs-on: ${{ github.event.pull_request.head.repo.fork && fromJSON('["ubuntu-24.04"]') || fromJSON('["self-hosted","Linux","X64"]') }}
     environment: pr-approval
     timeout-minutes: 5
     steps:
