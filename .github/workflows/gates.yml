@@ -3,7 +3,7 @@
 #
 # ⚠️ Every job runs on the owner's self-hosted runners and never on a GitHub-hosted image:
 # `runs-on: [self-hosted, Linux, X64]`. One exception: `approval`, which only echoes, runs on
-# `ubuntu-24.04` for a pull request from a fork (parent ADR-082). The runners never use the
+# `ubuntu-24.04` for a pull request from a fork (parent ADR-083). The runners never use the
 # LAN: they install straight from npmjs.org, with no token: every qPanel package is public
 # (parent ADR-045, ADR-048). This file references no secret.
 #
