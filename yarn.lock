@@ -4310,6 +4310,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"kysely@npm:^0.29.10":
+  version: 0.29.10
+  resolution: "kysely@npm:0.29.10"
+  checksum: 10c0/626beaea5ef352ae9f08d582cc43b1a9ab0c41718f777a03bd7d62692531efce9e95f36ecbcd76c7a09ef4b6de0ec70fed87f91194dce53a89c70c0b5fd60d9f
+  languageName: node
+  linkType: hard
+
 "kysely@npm:^0.29.9":
   version: 0.29.9
   resolution: "kysely@npm:0.29.9"
@@ -5092,7 +5099,7 @@ __metadata:
     keygrip: "npm:^1.1.0"
     koa: "npm:^3.3.1"
     koa-bodyparser: "npm:^4.4.1"
-    kysely: "npm:^0.29.9"
+    kysely: "npm:^0.29.10"
     pg: "npm:^8.23.1"
     prettier: "npm:^3.10.2"
     redis: "npm:^6"
