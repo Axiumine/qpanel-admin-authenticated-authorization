@@ -22,8 +22,8 @@
 # gate on the wrong runtime and fails, if it fails, under whatever banner that gate
 # prints, which is never what went wrong.
 #
-# A documentation-only push runs gate 1 alone (ADR-032 of the workspace, .githooks/docs-only.sh): a change
-# to nothing but a root *.md or a docs/**/*.md changes nothing the type gate reads.
+# A documentation-only push runs gate 1 alone (ADR-085 of the workspace, .githooks/docs-only.sh): a change
+# that only adds or edits Markdown no gate reads changes nothing the type gate reads.
 #
 # Pre-scaffold: while the repo has no package.json there is nothing to gate, and the hook
 # says so and pushes. Once package.json exists every gate is mandatory.
@@ -39,7 +39,7 @@ set -euo pipefail
 # Where this working tree's env file is (ADR-029). Sourced before the `cd`, while a relative hook path still resolves.
 # shellcheck source=env-file.sh
 . "$(dirname "${BASH_SOURCE[0]}")/env-file.sh"
-# Whether a push changes documentation only (ADR-032), sourced the same way.
+# Whether a push changes documentation only (ADR-085), sourced the same way.
 # shellcheck source=docs-only.sh
 . "$(dirname "${BASH_SOURCE[0]}")/docs-only.sh"
 
@@ -183,9 +183,9 @@ MSG
 	exit 1
 fi
 
-# Documentation only (ADR-032): the one way out before the gates that type, test and build.
+# Documentation only (ADR-085): the one way out before the gates that type, test and build.
 if [ -n "$DOCS_ONLY" ]; then
-	echo 'pre-push: type gate skipped: every pushed ref changes documentation only (root *.md, docs/**/*.md). Pushing.'
+	echo 'pre-push: type gate skipped: every pushed ref changes documentation only (Markdown no gate reads). Pushing.'
 	exit 0
 fi
 

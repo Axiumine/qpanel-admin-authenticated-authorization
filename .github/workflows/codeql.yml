@@ -18,6 +18,10 @@
 #
 # ⚠️ Pinned to commit SHAs: a tag is mutable.
 #
+# A pull request, or a push to main, that only adds or edits Markdown no gate reads is not analysed (parent ADR-085). The
+# job still runs and reports its check. A pull request then uploads an empty result, which is what makes the required
+# check `CodeQL`. A schedule, a pull request from a fork and any doubt: the analysis runs.
+#
 # ⚠️ YAML forbids tabs.
 name: CodeQL
 
@@ -41,11 +45,15 @@ jobs:
       security-events: write
       contents: read
       actions: read
+      # The documentation-only decision reads the `CodeQL` check of the commit it compares with.
+      checks: read
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The whole history: the documentation-only decision compares this commit with an older one.
+          fetch-depth: 0
 
       # The TypeScript extractor runs `node`, and not every self-hosted runner has one on its PATH.
       - name: Set up Node.js
@@ -53,12 +61,54 @@ jobs:
         with:
           node-version-file: .nvmrc
 
+      # Documentation only? (ADR-085 of the workspace.) A change that only adds or edits Markdown no gate reads runs none of the
+      # steps whose `if` reads this step's output. A pull request is compared with the commit it is merged into, or else with
+      # the newest commit of its branch that passed this file; a push to main with the head of the latest SUCCESSFUL run of
+      # this file on main, never github.event.before: a code commit whose run failed or was cancelled must not be hidden by a
+      # documentation commit on top of it. A tag, a release calling this file, a schedule, an API or git error and a step that
+      # did not run: every step. The token is the job's own, with `actions: read`; the rule is in .githooks/docs-only.sh.
+      - name: Is this a documentation-only change
+        id: docs
+        if: >-
+          github.event_name == 'push' && github.ref == 'refs/heads/main' ||
+          github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_REF: ${{ github.head_ref }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          if bash .githooks/docs-only.sh ci codeql.yml; then
+            echo 'docs_only=true' >> "$GITHUB_OUTPUT"
+            echo '::notice title=Documentation only::Only Markdown that nothing reads changed: the gates are not run (ADR-085).'
+          else
+            echo 'docs_only=false' >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Initialise CodeQL
+        if: steps.docs.outputs.docs_only != 'true'
         uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: javascript-typescript
 
       - name: Analyze
+        if: steps.docs.outputs.docs_only != 'true'
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
+          category: '/language:javascript-typescript'
+
+      # The ruleset requires the check `CodeQL`, which GitHub makes from the results a pull request uploads: with none it
+      # would wait for ever. No code changed, so the upload holds no alert. Never on a push to main, where an empty upload
+      # would close every open alert.
+      - name: Write the empty result of a documentation-only pull request
+        if: steps.docs.outputs.docs_only == 'true' && github.event_name == 'pull_request'
+        run: >-
+          printf '%s' '{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"CodeQL","rules":[]}},"results":[]}]}'
+          > "$RUNNER_TEMP/docs-only.sarif"
+
+      - name: Upload the empty result
+        if: steps.docs.outputs.docs_only == 'true' && github.event_name == 'pull_request'
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: ${{ runner.temp }}/docs-only.sarif
           category: '/language:javascript-typescript'
