@@ -41,9 +41,9 @@
 # job says so, skips every step after it, and passes. The moment package.json exists every
 # gate it declares is mandatory.
 #
-# A push to main that changes only documentation since the latest successful run on main (ADR-032 of the
-# workspace) runs the SAST, advisory and lint gates and skips the datastores, types, tests and mutation: see the
-# step "Is this a documentation-only push".
+# A pull request, or a push to main, that only adds or edits Markdown no gate reads runs no gate step (ADR-085 of the
+# workspace): the job still runs and reports its check, which the ruleset requires. See the step "Is this a
+# documentation-only change".
 name: Gates
 
 on:
@@ -160,21 +160,24 @@ jobs:
         with:
           node-version-file: .nvmrc
 
-      # Documentation only? (ADR-032 of the workspace.) A push to main whose whole difference from the head of the latest
-      # SUCCESSFUL run of this file on main is documentation (a root *.md or a docs/**/*.md, added or changed as a plain file)
-      # skips every step below whose `if` reads this step's output. Never github.event.before: a code push whose run failed
-      # or was cancelled must not be hidden by a documentation push on top of it. A pull request, a tag, a release calling
-      # this file, an API or git error and a step that did not run: every step. The token is the job's own, with
-      # `actions: read`; the rule and the request are in .githooks/docs-only.sh.
-      - name: Is this a documentation-only push
+      # Documentation only? (ADR-085 of the workspace.) A change that only adds or edits Markdown no gate reads runs none of the
+      # steps whose `if` reads this step's output. A pull request is compared with the commit it is merged into, or else with
+      # the newest commit of its branch that passed this file; a push to main with the head of the latest SUCCESSFUL run of
+      # this file on main, never github.event.before: a code commit whose run failed or was cancelled must not be hidden by a
+      # documentation commit on top of it. A tag, a release calling this file, a schedule, an API or git error and a step that
+      # did not run: every step. The token is the job's own, with `actions: read`; the rule is in .githooks/docs-only.sh.
+      - name: Is this a documentation-only change
         id: docs
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_REF: ${{ github.head_ref }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
-          if bash .githooks/docs-only.sh ci; then
+          if bash .githooks/docs-only.sh ci gates.yml; then
             echo 'docs_only=true' >> "$GITHUB_OUTPUT"
-            echo '::notice title=Documentation only::Only the SAST, advisory and lint gates run: nothing that types, tests or builds.'
+            echo '::notice title=Documentation only::Only Markdown that nothing reads changed: the gates are not run (ADR-085).'
           else
             echo 'docs_only=false' >> "$GITHUB_OUTPUT"
           fi
@@ -191,7 +194,7 @@ jobs:
       # checkout. `npm ci` is what keeps the download pinned: a bare
       # `npm install -g corepack` is an unpinned one.
       - name: Install corepack
-        if: steps.scaffold.outputs.present == 'true'
+        if: steps.docs.outputs.docs_only != 'true' && steps.scaffold.outputs.present == 'true'
         run: |
           cp .github/tools/package.json .github/tools/package-lock.json "$RUNNER_TEMP/"
           npm ci --prefix "$RUNNER_TEMP" --ignore-scripts --no-audit --no-fund
@@ -204,7 +207,7 @@ jobs:
       # registry URL, so nothing needs rewriting out of it and this resolves from
       # npmjs.org, with no token: every qPanel package is public (ADR-045, ADR-048).
       - name: Install dependencies
-        if: steps.scaffold.outputs.present == 'true'
+        if: steps.docs.outputs.docs_only != 'true' && steps.scaffold.outputs.present == 'true'
         run: yarn install --immutable
 
       # ---------------------------------------------------------------------------------------
@@ -394,7 +397,7 @@ jobs:
       # same reading the pre-commit and pre-push hooks do for a gate that is optional.
       - name: Which gates does this package declare
         id: scripts
-        if: steps.scaffold.outputs.present == 'true'
+        if: steps.docs.outputs.docs_only != 'true' && steps.scaffold.outputs.present == 'true'
         run: |
           # process.stdout.write, not `node -p`: -p colours a boolean when FORCE_COLOR is set, and the
           # comparison below would then read every declared script as absent.
@@ -426,7 +429,7 @@ jobs:
       # Native semgrep, here alone: no hook runs it. The rules are vendored under semgrep/, and the two
       # variables keep the run offline: nothing else would stop the binary from phoning home.
       - name: Gate 1 - SAST (yarn semgrep:ci)
-        if: steps.scaffold.outputs.present == 'true'
+        if: steps.docs.outputs.docs_only != 'true' && steps.scaffold.outputs.present == 'true'
         env:
           SEMGREP_SEND_METRICS: 'off'
           SEMGREP_ENABLE_VERSION_CHECK: '0'
@@ -435,7 +438,7 @@ jobs:
       # The native trivy binary the runner host carries, here alone: no hook runs it. --skip-dirs .stryker-tmp keeps the
       # copy of yarn.lock that a crashed mutation run leaves behind out of the scan.
       - name: Gate 2 - dependency advisories (trivy)
-        if: steps.scaffold.outputs.present == 'true'
+        if: steps.docs.outputs.docs_only != 'true' && steps.scaffold.outputs.present == 'true'
         run: |
           trivy fs \
             --db-repository ghcr.io/aquasecurity/trivy-db:2 \
@@ -449,7 +452,7 @@ jobs:
             .
 
       - name: Gate 3 - lint and formatting (yarn lint:check)
-        if: steps.scripts.outputs.lint == 'true'
+        if: steps.docs.outputs.docs_only != 'true' && steps.scripts.outputs.lint == 'true'
         run: yarn lint:check
 
       - name: Gate 4 - types (yarn typecheck)
