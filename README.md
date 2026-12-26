@@ -164,7 +164,7 @@ the way exits 1. A failed boot exits 1.
 
 | Path | What |
 |---|---|
-| `src/main.mts`, `src/instrument.mts` | the process entry points: wiring only, exempt from coverage and mutation |
+| `src/main.mts`, `src/instrument.mts` | the process entry points: wiring only |
 | `src/start.mts` | boots the service: config, Redis, the Keygrip record and its watch, PostgreSQL, the server; returns `{ port, stop }` |
 | `src/server.mts`, `src/httpErrors.mts` | the Koa app, `/health`, the POST-only endpoint, Apollo with `csrfPrevention`, the error handler and what it answers |
 | `src/graphql/` | the schema, the `refresh` resolver, the error mapping |
@@ -179,7 +179,8 @@ the way exits 1. A failed boot exits 1.
 test:mutation` (Stryker, break at 100) is run by CI on a `v*` tag only, never by hand.
 
 - `test/unit/` runs with stand-ins: the error mapping, the resolver over a mocked `qpanel-common` lifecycle, the HTTP surface over a
-  listening server, `start()` over a fake Redis and a recording database.
+  listening server, `start()` over a fake Redis and a recording database, and the two entry points and the mutation check's
+  script imported in process with what they wire replaced.
 - `test/integration/` is the main event: the real session helpers on the real Redis cluster as `qpanel_dev`, under
   `qpanel_dev:test:<run id>:` (the helper refuses any other user and deletes only the keys it saw), and the audit write on the
   real `qpanel_test` database as `qpanel_test_app`. Sessions are created the way login creates them (`createSession`); the login

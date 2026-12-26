@@ -50,13 +50,7 @@ export default {
    */
   ignorePatterns: ['.qodana', 'coverage', '.env', '.env.*'],
   mutate: [
-    'src/**/*.mts',
-    /*
-     * The two process entry points: wiring and nothing else, as vitest.config.mts says. Killing a mutant in them would take a test
-     * that spawns the process only to assert on its exit code.
-     */
-    '!src/main.mts',
-    '!src/instrument.mts'
+    'src/**/*.mts'
     /*
      * scripts/ is not listed: `mutate` names what the service ships. The gate's own tooling (coverage-audit.mjs,
      * mutation-infra*.mjs) runs around this run, not in it; mutation-infra.mjs is held to 100% coverage in

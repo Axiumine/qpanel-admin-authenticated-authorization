@@ -44,12 +44,10 @@ export default defineConfig({
       // The two scripts are the mutation gate's infrastructure check: a gate that is wrong is silent, so it is covered too.
       include: ['src/**/*.mts', 'scripts/mutation-infra.mjs', 'scripts/mutation-infra-check.mjs'],
       /*
-       * The two process entry points: wiring and nothing else. Everything they decide lives in modules that ARE covered.
-       * Named file by file, never as a glob, so the next file added under src/ cannot be exempted by accident.
-       * coverage-exempt.txt names them too, and the audit fails when the two lists disagree.
+       * No `exclude`: every handwritten file counts, the two process entry points and the check's script included (parent
+       * ADR-094). Their tests import them in this process with what they wire replaced: a child process adds nothing to a v8
+       * report.
        */
-      // scripts/mutation-infra-check.mjs is the same kind of wiring (a process exit code), run as a process by its test.
-      exclude: ['src/main.mts', 'src/instrument.mts', 'scripts/mutation-infra-check.mjs'],
       reporter: ['text', 'text-summary', 'html', 'lcov'],
       thresholds: { 100: true }
     }

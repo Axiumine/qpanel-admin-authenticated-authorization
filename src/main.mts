@@ -5,9 +5,8 @@ import * as Sentry from '@sentry/node'
 import { bootFailureMessage, createProcessDeps, gracefulShutdown, listeningMessage } from './processHandlers.mts'
 import { start } from './start.mts'
 
-// The process entry point: wiring and nothing else. Every decision it makes lives in a module that is tested. It is the one
-// file besides `instrument.mts` that coverage-exempt.txt names. `instrument.mts` has already installed the handlers of what
-// nothing catches.
+// The process entry point: wiring and nothing else. Every decision it makes lives in a module that is tested, and the wiring
+// has a test of its own (test/unit/main.test.mts). `instrument.mts` has already installed the handlers of what nothing catches.
 const deps = createProcessDeps(process, Sentry)
 
 try {
