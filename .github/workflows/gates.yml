@@ -1,5 +1,5 @@
 # The gates of this package, run on GitHub: lint and types as the .githooks/ hooks run them, SAST, advisories, the
-# tests with 100% coverage on every pull request and on main, and mutation testing on a `v*` tag only (owner, 2026-12-22).
+# tests with 100% coverage on every pull request, and mutation testing on a `v*` tag only (owner, 2026-12-22).
 #
 # ⚠️ Every job runs on the owner's self-hosted runners and never on a GitHub-hosted image:
 # `runs-on: [self-hosted, Linux, X64]`. One exception: `approval`, which only echoes, runs on
@@ -41,6 +41,10 @@
 # job says so, skips every step after it, and passes. The moment package.json exists every
 # gate it declares is mandatory.
 #
+# The tests run once, on the pull request (parent ADR-096): not again on a push to main, and not on a `v*` tag. The ruleset
+# merges only a branch that is up to date with main, so the merged tree is the tree the pull request tested. A tag runs the
+# step "The tagged tree was tested on a pull request" in their place, and Qodana reads the coverage report that run kept.
+#
 # A pull request, or a push to main, that only adds or edits Markdown no gate reads runs no gate step (ADR-085 of the
 # workspace): the job still runs and reports its check, which the ruleset requires. See the step "Is this a
 # documentation-only change".
@@ -53,10 +57,12 @@ on:
   pull_request:
     branches: ['main']
 
-# `actions: read` is for one step: the documentation-only decision reads the latest successful run of this file.
+# `actions: read` is for the documentation-only decision, which reads the successful runs of this file, and for the guard of a
+# tag (.github/tools/tested-tree.sh), which reads them and their artifacts; `pull-requests: read` is for that guard alone.
 permissions:
   contents: read
   actions: read
+  pull-requests: read
 
 # S-40: a new push to a pull request cancels the run of the one before it. A push to `main` never cancels and never waits for another: its group
 # is the run's own id, so every commit of `main` is judged.
@@ -92,7 +98,12 @@ jobs:
     # local pre-push figures come from. This stays a cap and not a removal: a hung job still
     # dies, it does not run for six hours.
     timeout-minutes: 120
+    outputs:
+      # On a tag: the pull request run whose coverage report the qodana job reads.
+      coverage_run: ${{ steps.tested.outputs.coverage_run }}
     env:
+      # The datastores are started for the tests of a pull request and for the mutation run of a tag, never on a push to main.
+      DATASTORES: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/tags/v') }}
       # Throwaway values for datastores that live and die with this job. They are not secrets and are never used anywhere else.
       CI_MIGRATOR_PASSWORD: throwaway-migrator-password
       CI_APP_PASSWORD: throwaway-app-password
@@ -160,6 +171,15 @@ jobs:
         with:
           node-version-file: .nvmrc
 
+      # On a tag, and so in a release that calls this file, no test runs again (parent ADR-096): this stops the run unless the
+      # tagged tree is one a pull request tested, and names the run that kept its coverage report for the qodana job.
+      - name: The tagged tree was tested on a pull request
+        id: tested
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash .github/tools/tested-tree.sh
+
       # Documentation only? (ADR-085 of the workspace.) A change that only adds or edits Markdown no gate reads runs none of the
       # steps whose `if` reads this step's output. A pull request is compared with the commit it is merged into, or else with
       # the newest commit of its branch that passed this file; a push to main with the head of the latest SUCCESSFUL run of
@@ -219,7 +239,7 @@ jobs:
       # `qpanel_test` and the roles `qpanel_test_migrator` and `qpanel_test_app`, the ones the integration tests expect.
       # ---------------------------------------------------------------------------------------
       - name: Bootstrap PostgreSQL (qpanel-db-setup sql/bootstrap.sql, env=test)
-        if: steps.docs.outputs.docs_only != 'true' && steps.scaffold.outputs.present == 'true'
+        if: env.DATASTORES == 'true' && steps.docs.outputs.docs_only != 'true' && steps.scaffold.outputs.present == 'true'
         run: >-
           docker exec -i ${{ job.services.postgres.id }}
           psql -U postgres -v ON_ERROR_STOP=1 -v env=test
@@ -233,7 +253,7 @@ jobs:
       # `max_connections` needs a restart: the container is restarted and the port it publishes is read again, because the steps
       # below build their URLs from it. The figure goes to stryker.config.mjs.
       - name: Raise the connection limits of the throwaway PostgreSQL, one Stryker worker for every core
-        if: steps.docs.outputs.docs_only != 'true' && steps.scaffold.outputs.present == 'true'
+        if: env.DATASTORES == 'true' && steps.docs.outputs.docs_only != 'true' && steps.scaffold.outputs.present == 'true'
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}
         run: |
@@ -269,7 +289,7 @@ jobs:
       # The app role's URL of the throwaway PostgreSQL, for every step below: the integration tests and Stryker read it from the
       # environment. The password is the job's own throwaway one, and the published port is only known here.
       - name: Point the tests at the throwaway PostgreSQL
-        if: steps.docs.outputs.docs_only != 'true' && steps.scaffold.outputs.present == 'true'
+        if: env.DATASTORES == 'true' && steps.docs.outputs.docs_only != 'true' && steps.scaffold.outputs.present == 'true'
         run: |
           echo "DATABASE_URL_TEST=postgresql://qpanel_test_app:${CI_APP_PASSWORD}@127.0.0.1:${PG_HOST_PORT:?}/qpanel_test?sslmode=disable" >> "$GITHUB_ENV"
 
@@ -277,7 +297,7 @@ jobs:
       # migrator's URL is set on this step alone, so nothing after it, the tests included, ever holds a migrator (as on the
       # workstation, where the tests are only given the app role).
       - name: Apply the migrations (qpanel-db-setup migrate up --test)
-        if: steps.docs.outputs.docs_only != 'true' && steps.scaffold.outputs.present == 'true'
+        if: env.DATASTORES == 'true' && steps.docs.outputs.docs_only != 'true' && steps.scaffold.outputs.present == 'true'
         env:
           DATABASE_MIGRATOR_URL_TEST: postgresql://qpanel_test_migrator:${{ env.CI_MIGRATOR_PASSWORD }}@127.0.0.1:${{ env.PG_HOST_PORT }}/qpanel_test?sslmode=disable
         run: yarn qpanel-db-setup migrate up --test
@@ -292,7 +312,7 @@ jobs:
       # (`--allow-host-port`); the cluster bus stays inside the container.
       # ---------------------------------------------------------------------------------------
       - name: Start a three-master Redis cluster
-        if: steps.docs.outputs.docs_only != 'true' && steps.scaffold.outputs.present == 'true'
+        if: env.DATASTORES == 'true' && steps.docs.outputs.docs_only != 'true' && steps.scaffold.outputs.present == 'true'
         run: |
           set -euo pipefail
           image='redis:8.10.3@sha256:91cc9227bca4d2f717b1ad33d2ebba8127c16b0c2ca731dd9e6010d7629227a5'
@@ -350,7 +370,7 @@ jobs:
       # it is the script's own DRYRUN: the prefix is allowed, another key is refused, and so is SCAN, which the tests'
       # cleanup must never need. The variables the tests read are exported last, and they name the user and nothing else.
       - name: Create the qpanel_dev ACL user and point the tests at the cluster
-        if: steps.docs.outputs.docs_only != 'true' && steps.scaffold.outputs.present == 'true'
+        if: env.DATASTORES == 'true' && steps.docs.outputs.docs_only != 'true' && steps.scaffold.outputs.present == 'true'
         run: |
           set -euo pipefail
           admin() {
@@ -460,24 +480,27 @@ jobs:
         run: yarn typecheck
 
       - name: Gate 5 - coverage, 100% on every metric (yarn test:cov)
-        if: steps.docs.outputs.docs_only != 'true' && steps.scripts.outputs.coverage == 'full'
+        id: coverage
+        if: github.event_name == 'pull_request' && steps.docs.outputs.docs_only != 'true' && steps.scripts.outputs.coverage == 'full'
         run: yarn test:cov
 
-      # The coverage report goes to the Qodana job of a release (parent ADR-057). An lcov file holds paths and hit counts, no secret.
+      # The Qodana job of a tag reads the report of the pull request run (parent ADR-057, ADR-096): no test runs again there.
+      # An lcov file holds paths and hit counts, no secret. 90 days is the most a public repository keeps an artifact.
       - name: Keep the coverage report for Qodana
-        if: ${{ startsWith(github.ref, 'refs/tags/v') && hashFiles('coverage/lcov.info') != '' }}
+        if: ${{ github.event_name == 'pull_request' && steps.coverage.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-lcov
           path: coverage/lcov.info
-          retention-days: 7
+          retention-days: 90
+          overwrite: true
           if-no-files-found: error
 
       # A package whose integration suite needs a datastore, and not a lowered threshold — a
       # different gate, named as such. The coverage threshold is untouched and the hook still
       # enforces it.
       - name: Gate 5 - unit suite, no coverage gate (yarn test:unit)
-        if: steps.docs.outputs.docs_only != 'true' && steps.scripts.outputs.coverage == 'unit'
+        if: github.event_name == 'pull_request' && steps.docs.outputs.docs_only != 'true' && steps.scripts.outputs.coverage == 'unit'
         run: yarn test:unit
 
       - name: Gate 6 - mutation score 100 (yarn test:mutation)
@@ -506,7 +529,8 @@ jobs:
   # thresholds of qodana.yaml. A tag `v*` reaches it after the gates. A separate job, because it holds the `id-token`: it runs no
   # package code (no test, no script: `yarn install` runs none), so a dependency cannot ask for the token. QODANA_TOKEN is read
   # from the owner's Infisical with the job's GitHub OIDC token, as the project's machine identity (read-only on `dev`), whose
-  # trust names the tags of the repositories of this organization. The coverage report is the one the gates job made.
+  # trust names the tags of the repositories of this organization. The coverage report is the one the pull request run of this
+  # tree kept (parent ADR-096).
   # ---------------------------------------------------------------------------------------
   qodana:
     name: qodana
@@ -517,6 +541,7 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+      actions: read
       id-token: write
     steps:
       # An earlier Qodana scan may have left an `.idea` here that the runner's own user may not delete (its job was stopped before
@@ -552,11 +577,14 @@ jobs:
       - name: Install dependencies
         run: yarn install --immutable
 
-      - name: Fetch the coverage report of the gates
+      # The report of the pull request run that tested this tree: no test runs on a tag (parent ADR-096).
+      - name: Fetch the coverage report of the pull request run
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: coverage-lcov
           path: coverage
+          run-id: ${{ needs.gates.outputs.coverage_run }}
+          github-token: ${{ github.token }}
 
       # The CLI, pinned by version and SHA-256, the same version the owner ran by hand before this gate moved here.
       - name: Install the Qodana CLI

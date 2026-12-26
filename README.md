@@ -188,8 +188,9 @@ test:mutation` (Stryker, break at 100) is run by CI on a `v*` tag only, never by
   them, and each test uses a family id of its own.
 
 Hooks: `.githooks/` runs no test and no scan: `pre-commit` is the secret guard and lint of the staged files, `pre-push` lint and
-types. CI (`.github/workflows/gates.yml`, on the self-hosted runners) runs semgrep, trivy and `yarn test:cov` on every pull request and on
-`main`, and `yarn test:mutation` on a `v*` tag only; run `yarn test:cov` yourself before a push. Qodana runs once per release
+types. CI (`.github/workflows/gates.yml`, on the self-hosted runners) runs semgrep and trivy on every pull request, on `main` and on a
+tag, `yarn test:cov` on a pull request alone (parent ADR-096) and `yarn test:mutation` on a `v*` tag only; run `yarn test:cov`
+yourself before a push. Qodana runs once per release
 in CI (parent ADR-057); there is no local Qodana gate.
 A Dependabot pull request runs its jobs on the CI runners outside the LAN (label `dependabot-ci`).
 
