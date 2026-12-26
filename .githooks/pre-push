@@ -3,11 +3,11 @@
 #   1. lint      — eslint + prettier --check over the whole tree (yarn lint:check)
 #   2. types     — test/ type-checked too, not just src/ (yarn typecheck)
 #
-# The SAST (semgrep), the dependency advisories (trivy) and every test run in CI on every pull request
-# and on main (.github/workflows/gates.yml), not here: a hook takes about a minute at most.
+# The SAST (semgrep) and the dependency advisories (trivy) run in CI (.github/workflows/gates.yml), and every test
+# there on the pull request alone (ADR-096), not here: a hook takes about a minute at most.
 #
-# Soft hooks (owner, 2026-12-22): no test runs here. The tests with 100% coverage run in CI on every pull request and on main;
-# mutation testing (100) and Qodana run in CI on a `v*` tag only.
+# Soft hooks (owner, 2026-12-22): no test runs here. The tests with 100% coverage run in CI on every pull request, not again on main
+# or on a tag (ADR-096); mutation testing (100) and Qodana run in CI on a `v*` tag only.
 #
 # Coverage proves the lines ran. Mutation proves the assertions actually catch a
 # change in them. Neither number may be lowered: if one goes red the fix is a test,
@@ -209,7 +209,7 @@ MSG
 	exit 1
 fi
 
-# Soft hooks (owner, 2026-12-22): no test runs here. The tests with 100% coverage run in CI on every pull request and on main;
-# mutation testing (100) and Qodana run in CI on a `v*` tag only.
+# Soft hooks (owner, 2026-12-22): no test runs here. The tests with 100% coverage run in CI on every pull request, not again on main
+# or on a tag (ADR-096); mutation testing (100) and Qodana run in CI on a `v*` tag only.
 
 echo 'pre-push: every light gate passed. Pushing.'
