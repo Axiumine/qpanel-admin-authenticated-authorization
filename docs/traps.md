@@ -66,8 +66,11 @@ of the table. The tests add rows to `qpanel_test` and leave them; each uses a fa
 
 - **Node runs the `.mts` files directly** (native type stripping): imports need the `.mts` extension, and `tsconfig.json` has
   `erasableSyntaxOnly`, so no `enum`, no namespace, no parameter properties. There is no build.
-- **`src/main.mts` and `src/instrument.mts` are wiring only** and are named, file by file, in `coverage-exempt.txt`,
-  `vitest.config.mts` and `stryker.config.mjs`. Anything that decides something goes in a module that is covered and mutated.
+- **`src/main.mts` and `src/instrument.mts` are wiring only**, and are covered and mutated like every other file (parent
+  ADR-094). Anything that decides something still goes in a module of its own. Their tests (and the one of
+  `scripts/mutation-infra-check.mjs`) import them in process after `vi.resetModules()`, with what they wire replaced by
+  `vi.mock`: a child process adds no v8 coverage and runs no mutant. Spy `process.on` and `process.exit` there, or a handler of
+  the service stays on the vitest worker.
 - **`yarn typecheck` reads `test/` too**, and `skipLibCheck` is on: koa-utils' declaration files import `mongoose` types that nothing
   here uses and that are not installed. This service's own code is still checked strictly.
 

@@ -9,16 +9,4 @@
 # green, which is the failure this file exists to close. One line per file is the cost, and it is the point: an untestable source
 # file becomes a visible decision.
 
-# The process entry point: it installs the signal and error handlers, starts the service and sets the exit code. Every decision it
-# makes lives in src/processHandlers.mts and src/start.mts, which ARE covered and ARE mutated. Covering the wiring takes a test that
-# spawns the process only to assert on its exit code. stryker.config.mjs leaves it out for the same reason.
-src/main.mts
-
-# Loaded by `node --import`, before any module the SDK wraps. It hands the process environment and the SDK to startSentry (in
-# src/observability.mts) and the process to watchUncaught (in src/processHandlers.mts), both covered and mutated. Same reason as
-# main.mts.
-src/instrument.mts
-
-# The same, for the mutation gate's infrastructure check: it hands its arguments to scripts/mutation-infra.mjs, which IS covered,
-# and sets the exit code. test/unit/mutationInfra.test.mts runs it as a process, which a coverage report does not see.
-scripts/mutation-infra-check.mjs
+# Nothing is exempt. Only generated code, `.d.ts` and CSS may ever be named here (parent ADR-094).
