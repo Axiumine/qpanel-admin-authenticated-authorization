@@ -102,7 +102,8 @@ jobs:
       # On a tag: the pull request run whose coverage report the qodana job reads.
       coverage_run: ${{ steps.tested.outputs.coverage_run }}
     env:
-      # The datastores are started for the tests of a pull request and for the mutation run of a tag, never on a push to main.
+      # The datastores are set up for the tests of a pull request and for the mutation run of a tag. On a push to main no step
+      # fills or uses them: GitHub still starts the PostgreSQL `services:` container, which no step condition can skip.
       DATASTORES: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/tags/v') }}
       # Throwaway values for datastores that live and die with this job. They are not secrets and are never used anywhere else.
       CI_MIGRATOR_PASSWORD: throwaway-migrator-password
