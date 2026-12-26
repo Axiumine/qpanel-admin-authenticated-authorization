@@ -1,4 +1,4 @@
-import { IncomingMessage, ServerResponse } from 'node:http'
+import { IncomingMessage, type Server, ServerResponse } from 'node:http'
 import net, { Socket } from 'node:net'
 
 import { ADMIN_ID } from '@axiumine/qpanel-common/db/schema'
@@ -474,21 +474,39 @@ describe('createServer', () => {
   })
 })
 
-describe('listen', () => {
-  it('binds the port it is given, answers it, and leaves no error listener behind', async () => {
+/**
+ * `listen` on a port named beforehand. Between the probe's close and the bind the port is nobody's, and a port 0 listener of
+ * another test file, or any connection of the host, may get it: then another port is asked for.
+ */
+async function listenOnFreePort(httpServer: Server): Promise<{ free: number; bound: number }> {
+  for (let attempt = 1; ; attempt++) {
     const probe = net.createServer()
 
-    await new Promise<void>((resolve) => probe.listen(0, resolve))
+    await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve))
 
     const free = (probe.address() as net.AddressInfo).port
 
     await new Promise((resolve) => probe.close(resolve))
 
+    try {
+      return { free, bound: await listen(httpServer, free, '127.0.0.1') }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE' || attempt === 5) {
+        throw error
+      }
+    }
+  }
+}
+
+describe('listen', () => {
+  it('binds the port it is given, answers it, and leaves no error listener behind', async () => {
     const { deps } = await serve()
     const created = await createServer(deps)
 
     try {
-      expect(await listen(created.httpServer, free, '127.0.0.1')).toBe(free)
+      const { free, bound } = await listenOnFreePort(created.httpServer)
+
+      expect(bound).toBe(free)
       expect(created.httpServer.listenerCount('error')).toBe(0)
     } finally {
       await created.apolloServer.stop()
