@@ -69,9 +69,7 @@ jobs:
       # did not run: every step. The token is the job's own, with `actions: read`; the rule is in .githooks/docs-only.sh.
       - name: Is this a documentation-only change
         id: docs
-        if: >-
-          github.event_name == 'push' && github.ref == 'refs/heads/main' ||
-          github.event.pull_request.head.repo.full_name == github.repository
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event.pull_request.head.repo.full_name == github.repository
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -102,9 +100,8 @@ jobs:
       # would close every open alert.
       - name: Write the empty result of a documentation-only pull request
         if: steps.docs.outputs.docs_only == 'true' && github.event_name == 'pull_request'
-        run: >-
-          printf '%s' '{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"CodeQL","rules":[]}},"results":[]}]}'
-          > "$RUNNER_TEMP/docs-only.sarif"
+        run: |
+          printf '%s' '{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"CodeQL","rules":[]}},"results":[]}]}' > "$RUNNER_TEMP/docs-only.sarif"
 
       - name: Upload the empty result
         if: steps.docs.outputs.docs_only == 'true' && github.event_name == 'pull_request'
