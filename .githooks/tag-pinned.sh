@@ -16,7 +16,8 @@
 # `pinned`; `.github/workflows/pinned.yml` makes that check, with qpanel_pinned_check, and the hook asks it to.
 #
 # QPANEL_PARENT_URL = another place to read the parent from: the self-test's stand-in. QPANEL_PINNED_TRIES and
-# QPANEL_PINNED_WAIT = how many times, and how many seconds apart, the check is looked for (60 and 5).
+# QPANEL_PINNED_WAIT = how many times, and how many seconds apart, the check is looked for (180 and 5: a quarter of an hour,
+# since a busy runner may take minutes to start pinned.yml).
 
 # $1 = the address pushed to (pre-push's $2), $2 = the lines git gives pre-push on stdin. Fails when a pushed `v*` tag is on
 # a commit that must not be tagged, or the check GitHub asks of it cannot be had; does nothing when no `v*` tag is pushed.
@@ -47,7 +48,7 @@ qpanel_tag_mark() {
 		echo "tag-pinned: BLOCKED — pinned.yml of $1 could not be started (is gh signed in?)." >&2
 		return 1
 	fi
-	for ((tries = 0; tries < ${QPANEL_PINNED_TRIES:-60}; tries++)); do
+	for ((tries = 0; tries < ${QPANEL_PINNED_TRIES:-180}; tries++)); do
 		sleep "${QPANEL_PINNED_WAIT:-5}"
 		qpanel_tag_marked "$1" "$2" && return 0
 	done
