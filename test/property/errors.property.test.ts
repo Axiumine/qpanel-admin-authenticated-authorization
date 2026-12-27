@@ -1,7 +1,7 @@
 // Property-based tests of what a failed refresh tells the client: one answer, whatever the reason. Left out of the mutation
 // run on purpose (vitest.mutation.config.mts).
 import { type RefreshRefusal, RefreshRefusedError } from '@axiumine/qpanel-common/session/errors'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { GraphQLError } from 'graphql'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -41,22 +41,16 @@ describe('a refused refresh token', () => {
     expect(expected).toContain('498')
 
     await fc.assert(
-      fc.asyncProperty(
-        refusal,
-        text,
-        text,
-        fc.boolean(),
-        async ({ reason, familyId, adminId, revoked }, ip, userAgent, fails) => {
-          const { deps } = setup(() => {
-            if (fails) throw new Error('insert refused')
-            return []
-          })
+      fc.property(refusal, text, text, fc.boolean(), async ({ reason, familyId, adminId, revoked }, ip, userAgent, fails) => {
+        const { deps } = setup(() => {
+          if (fails) throw new Error('insert refused')
+          return []
+        })
 
-          const answer = await answerTo(new RefreshRefusedError(reason, familyId, adminId, revoked), deps, { ip, userAgent })
+        const answer = await answerTo(new RefreshRefusedError(reason, familyId, adminId, revoked), deps, { ip, userAgent })
 
-          expect(answer).toBe(expected)
-        }
-      )
+        expect(answer).toBe(expected)
+      })
     )
   })
 })
@@ -79,7 +73,7 @@ describe('any other failure', () => {
     expect(expected).toContain('500')
 
     await fc.assert(
-      fc.asyncProperty(failure, async ({ hidden, error }) => {
+      fc.property(failure, async ({ hidden, error }) => {
         const { deps, report } = setup()
 
         const answer = await answerTo(error, deps)
