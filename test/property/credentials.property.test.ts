@@ -1,6 +1,6 @@
 // Property-based tests of the two credentials a request carries, the signed cookie and the `Authorization` header. Left out
 // of the mutation run on purpose (vitest.mutation.config.mts).
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { GraphQLError } from 'graphql'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -31,8 +31,8 @@ describe('readPresentedAccessToken, for any Authorization header', () => {
   )
 
   // What is answered is hashed into a Redis key that the rotation deletes.
-  it('answers nothing, or exactly the access token that follows `Bearer `', () => {
-    fc.assert(
+  it('answers nothing, or exactly the access token that follows `Bearer `', async () => {
+    await fc.assert(
       fc.property(header, (authorization) => {
         const token = readPresentedAccessToken(authorization)
 
@@ -49,8 +49,8 @@ describe('readRefreshToken, for any Cookie header', () => {
   const request = fc.option(cookieHeader, { nil: undefined, freq: 10 })
   const mode = fc.constantFrom('', 'migrate', 'true')
 
-  it('answers only the token the key signed, or a 401, 412 or 499 that quotes nothing of the cookie', () => {
-    fc.assert(
+  it('answers only the token the key signed, or a 401, 412 or 499 that quotes nothing of the cookie', async () => {
+    await fc.assert(
       fc.property(request, mode, (cookie, prefix) => {
         vi.stubEnv('REFRESH_COOKIE_HOST_PREFIX', prefix)
         let token: string

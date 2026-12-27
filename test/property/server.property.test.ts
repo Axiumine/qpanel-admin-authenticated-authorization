@@ -1,7 +1,7 @@
 // Property-based tests of the endpoint as a stranger reaches it: any cookie, header and body. The server is the real one; its
 // Redis only records that it was reached. Left out of the mutation run on purpose (vitest.mutation.config.mts).
 import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { createServer, listen, type ServerDeps } from '../../src/server.mts'
@@ -75,7 +75,7 @@ function expectNothingReached(): void {
 describe('refresh without a signed cookie', () => {
   it('is refused with 401, 412 or 499 before Redis or PostgreSQL is reached', async () => {
     await fc.assert(
-      fc.asyncProperty(headers, async (sent) => {
+      fc.property(headers, async (sent) => {
         const response = await fetch(url, {
           method: 'POST',
           headers: { ...sent, 'content-type': 'application/json' },
@@ -111,7 +111,7 @@ describe('any request to the endpoint', () => {
 
   it('is answered below 500 and sets no cookie', async () => {
     await fc.assert(
-      fc.asyncProperty(method, contentType, body, headers, async (verb, type, sent, extra) => {
+      fc.property(method, contentType, body, headers, async (verb, type, sent, extra) => {
         const response = await fetch(url, {
           method: verb,
           headers: { ...extra, 'content-type': type },
