@@ -1,0 +1,52 @@
+# Says whether a commit may carry a version tag (parent ADR-106). A ruleset of this repository refuses a `v*` tag on a commit
+# with no successful check `pinned`, however the tag is made: `git push`, `--no-verify` or GitHub's API. Only this file makes
+# that check, after it read the parent's `main`: a service or the web app may be tagged on a commit `main` pins or pinned, the
+# parent on a commit of its own `main`, where the required check `e2e` passed (ADR-104). `pre-push` starts it by itself.
+#
+# By hand: gh workflow run pinned.yml --ref main -f sha=<40 characters>
+#
+# ⚠️ No job here may be named `pinned`: the check of a job lands on the head of `main`, whatever commit was asked about.
+# ⚠️ Identical in the root, the four services and the web app: ./scripts/hooks-drift-check.sh refuses a copy that differs.
+# ⚠️ YAML forbids tabs.
+name: Pinned
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: 'The commit that is to be tagged, all 40 characters'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: verify the commit to be tagged
+    # The script that judges is the one of `main`, never one of the branch asked for.
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: write
+    steps:
+      - name: Checkout main, with its history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Mark the commit, if the parent's main has had it
+        env:
+          SHA: ${{ inputs.sha }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo '::error::sha must be a full commit id'; exit 1; }
+          . .githooks/tag-pinned.sh
+          . .githooks/docs-only.sh
+          qpanel_pinned_check "https://github.com/$GITHUB_REPOSITORY" "refs/tags/v0 $SHA refs/tags/v0 0000000000000000000000000000000000000000"
+          qpanel_ci_api --data "{\"name\":\"pinned\",\"head_sha\":\"$SHA\",\"status\":\"completed\",\"conclusion\":\"success\"}" \
+            "$(qpanel_ci_repository_url)/check-runs" > /dev/null
