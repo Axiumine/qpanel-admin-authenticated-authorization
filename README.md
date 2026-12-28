@@ -147,7 +147,7 @@ the flush. `instrument.mts` installs the handlers (`watchUncaught`), and the SDK
 
 ## Run
 
-Needs Node 26.15.0, Yarn 4 (`corepack enable`), the environment's Redis user and PostgreSQL roles, and a seeded Keygrip record
+Needs Node 26.15.1, Yarn 4 (`corepack enable`), the environment's Redis user and PostgreSQL roles, and a seeded Keygrip record
 (`qpanel-db-setup`'s `keygrip` command).
 
 ```bash
