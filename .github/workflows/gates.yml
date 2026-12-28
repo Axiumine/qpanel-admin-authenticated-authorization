@@ -515,7 +515,7 @@ jobs:
           alerts = json.load(sys.stdin)
           for alert in alerts:
               print(alert["security_advisory"]["severity"], alert["dependency"]["package"]["name"], alert["html_url"])
-          print(len(alerts), "open high or critical Dependabot alert(s)")
+          print(len(alerts), "open high or critical Dependabot alert(s)" + (", and maybe more: one page holds 100" if len(alerts) == 100 else ""))
           sys.exit(1 if alerts and os.environ["GITHUB_REF"].startswith("refs/tags/v") else 0)'
 
       - name: Gate 3 - lint and formatting (yarn lint:check)
