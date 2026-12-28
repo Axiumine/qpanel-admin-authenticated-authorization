@@ -24,7 +24,7 @@
 # ⚠️ This copy is NOT byte-identical to the other packages' one: this service's integration suite (`test/integration/`, part of
 # `yarn test:cov` and `yarn test:mutation`) boots the real server against PostgreSQL and a Redis CLUSTER, as the roles the
 # workstation tests use (`qpanel_test_app`, `qpanel_dev`). So the job starts two throwaway datastores before the gates and removes
-# the cluster after them: PostgreSQL 18.7 as a `docker run` container (parent ADR-099), and a three-master Redis 8.10.3 cluster of `docker run`
+# the cluster after them: PostgreSQL 19.0 as a `docker run` container (parent ADR-099), and a three-master Redis 8.10.3 cluster of `docker run`
 # containers. The images are pinned by digest and the Redis steps are qpanel-common's, which are qpanel-db-setup's, and the ACL rules
 # are those of its `redis/bootstrap-acl.sh`: keep them in step by hand. Docker is allowed in CI for exactly this (throwaway test
 # datastores). Every password below is a throwaway one, made up for datastores that exist for the length of this job.
@@ -209,7 +209,7 @@ jobs:
         run: yarn install --immutable
 
       # ---------------------------------------------------------------------------------------
-      # PostgreSQL 18.7, as on the owner's servers, thrown away with the job. A step starts it, not a `services:` entry (parent
+      # PostgreSQL 19.0, as on the owner's servers, thrown away with the job. A step starts it, not a `services:` entry (parent
       # ADR-099): a rootless dockerd picks the random host port of `127.0.0.1::5432` inside its own network namespace, where
       # what the runner host already holds is not seen. The bind on the host then fails with "address already in use", and
       # a `services:` entry fails the whole job before any step. Here the start is tried again: dockerd goes on to another
@@ -221,7 +221,7 @@ jobs:
         if: env.DATASTORES == 'true' && steps.docs.outputs.docs_only != 'true' && steps.scaffold.outputs.present == 'true'
         run: |
           set -euo pipefail
-          image='postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328'
+          image='postgres:19.0@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8'
           name="qpanel-ci-pg-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           echo "PG_CONTAINER=$name" >> "$GITHUB_ENV"
           POSTGRES_PASSWORD="$(openssl rand -hex 24)"
