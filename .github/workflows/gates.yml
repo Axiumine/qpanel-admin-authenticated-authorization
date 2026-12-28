@@ -65,6 +65,7 @@ permissions:
   contents: read
   actions: read
   pull-requests: read
+  vulnerability-alerts: read
 
 # S-40: a new push to a pull request cancels the run of the one before it. A push to `main` never cancels and never waits for another: its group
 # is the run's own id, so every commit of `main` is judged.
@@ -498,6 +499,24 @@ jobs:
             --exit-code 1 \
             --skip-version-check \
             .
+
+      # An open HIGH or CRITICAL Dependabot alert stops a release (owner, 2026-12-28). A pull request of this repository makes
+      # the same call and only lists them, so that a token that cannot read the alerts shows before a tag does.
+      - name: Gate 2 - open Dependabot alerts
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          curl -fsS --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/dependabot/alerts?state=open&severity=high,critical&per_page=100" \
+            | python3 -I -c '
+          import json, os, sys
+          alerts = json.load(sys.stdin)
+          for alert in alerts:
+              print(alert["security_advisory"]["severity"], alert["dependency"]["package"]["name"], alert["html_url"])
+          print(len(alerts), "open high or critical Dependabot alert(s)" + (", and maybe more: one page holds 100" if len(alerts) == 100 else ""))
+          sys.exit(1 if alerts and os.environ["GITHUB_REF"].startswith("refs/tags/v") else 0)'
 
       - name: Gate 3 - lint and formatting (yarn lint:check)
         if: steps.docs.outputs.docs_only != 'true' && steps.scripts.outputs.lint == 'true'
