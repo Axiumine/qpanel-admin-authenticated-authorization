@@ -34,8 +34,11 @@ refuse() {
 }
 
 # $1 = JavaScript that reads `answer`, the JSON on stdin.
+# ⚠️ stdin is read as bytes, never with an encoding: readFileSync(0, 'utf8') overflows its heap buffer when a pipe delivers
+# short reads, as bash's printf makes it do, and node then dies with a segmentation fault (nodejs/node#66341; fixed in
+# node 26.14.0).
 pick() {
-	node -e "const answer = JSON.parse(require('node:fs').readFileSync(0, 'utf8')); $1"
+	node -e "const answer = JSON.parse(require('node:fs').readFileSync(0).toString()); $1"
 }
 
 # $1 = a query. One line, "<run id> <head sha> <tree of the head>", for each successful pull_request run of gates.yml.

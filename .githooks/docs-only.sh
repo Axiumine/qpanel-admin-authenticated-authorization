@@ -102,6 +102,10 @@ qpanel_ci_api() {
 		curl --fail --silent --show-error --max-time 30 --header @- --header 'Accept: application/vnd.github+json' "$@"
 }
 
+# ⚠️ Node reads an answer as bytes, never with an encoding: readFileSync(0, 'utf8') overflows its heap buffer when a pipe
+# delivers short reads, as bash's printf makes it do, and node then dies with a segmentation fault (nodejs/node#66341; fixed
+# in node 26.14.0).
+
 # The address of this repository in the API; fails when the job did not say where it is or gave no token.
 qpanel_ci_repository_url() {
 	[ -n "${GITHUB_TOKEN:-}" ] && [ -n "${GITHUB_API_URL:-}" ] && [ -n "${GITHUB_REPOSITORY:-}" ] || return 1
@@ -117,7 +121,7 @@ qpanel_ci_verified_sha() {
 	response="$(qpanel_ci_api "$url/actions/workflows/$workflow/runs?branch=main&event=push&status=success&per_page=1")" || return 1
 	# The answer is checked again here: a filter of the request that stopped working must not choose the base.
 	sha="$(printf '%s' "$response" | node -e '
-		const run = JSON.parse(require("node:fs").readFileSync(0, "utf8")).workflow_runs[0]
+		const run = JSON.parse(require("node:fs").readFileSync(0).toString()).workflow_runs[0]
 		if (run?.event !== "push" || run.head_branch !== "main" || run.conclusion !== "success") process.exit(1)
 		process.stdout.write(String(run.head_sha))
 	')" || return 1
@@ -133,7 +137,7 @@ qpanel_ci_codeql_passed() {
 	url="$(qpanel_ci_repository_url)" || return 1
 	response="$(qpanel_ci_api "$url/commits/$1/check-runs?check_name=CodeQL&filter=latest&per_page=100")" || return 1
 	printf '%s' "$response" | node -e '
-		const checks = JSON.parse(require("node:fs").readFileSync(0, "utf8")).check_runs
+		const checks = JSON.parse(require("node:fs").readFileSync(0).toString()).check_runs
 			.filter((check) => check.name === "CodeQL" && check.app?.id === 57789)
 		if (checks.length === 0 || !checks.every((check) => check.conclusion === "success")) process.exit(1)
 	'
@@ -154,7 +158,7 @@ qpanel_ci_green_head() {
 		break
 	done < <(printf '%s' "$response" | node -e '
 		const { GITHUB_REPOSITORY, PR_HEAD_REF } = process.env
-		for (const run of JSON.parse(require("node:fs").readFileSync(0, "utf8")).workflow_runs) {
+		for (const run of JSON.parse(require("node:fs").readFileSync(0).toString()).workflow_runs) {
 			if (run.event !== "pull_request" || run.conclusion !== "success") continue
 			if (run.head_branch !== PR_HEAD_REF || run.head_repository?.full_name !== GITHUB_REPOSITORY) continue
 			console.log(String(run.head_sha))
