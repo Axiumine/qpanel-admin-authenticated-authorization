@@ -147,7 +147,7 @@ the flush. `instrument.mts` installs the handlers (`watchUncaught`), and the SDK
 
 ## Run
 
-Needs Node 26.13.1, Yarn 4 (`corepack enable`), the environment's Redis user and PostgreSQL roles, and a seeded Keygrip record
+Needs Node 26.15.0, Yarn 4 (`corepack enable`), the environment's Redis user and PostgreSQL roles, and a seeded Keygrip record
 (`qpanel-db-setup`'s `keygrip` command).
 
 ```bash
@@ -200,7 +200,7 @@ ADR-085, `.githooks/docs-only.sh`). A `*.md` under `src/`, `test/`, `migrations/
 
 ### CI and the schema it needs
 
-`gates.yml` runs the full suite. The datastores are throwaway containers of the job, both started with `docker run`: a PostgreSQL 18.7 and a
+`gates.yml` runs the full suite. The datastores are throwaway containers of the job, both started with `docker run`: a PostgreSQL 19.0 and a
 three-master Redis 8.10.3 cluster. The PostgreSQL schema is the real one, built by `@axiumine/qpanel-db-setup`, a
 devDependency of this service (the public package of ADR-022 and ADR-048). The job runs the
 package's `sql/bootstrap.sql` (`-v env=test`, throwaway passwords) as the container's superuser, then `yarn qpanel-db-setup migrate up
