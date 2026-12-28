@@ -13,9 +13,9 @@ profile:
 # sources and the .mjs configs here.
 # Docker images go under `image:`; `linter:` is for the linter *name* and makes the
 # CLI warn "has image value, please use --image param".
-# Tag must be a real image tag: only 2026.2, 2026.1, 2025.3, 2025.2, latest, and
+# Tag must be a real image tag: only 2026.3, 2026.2, 2026.1, 2025.3, 2025.2, latest, and
 # the -eap variants are published.
-image: jetbrains/qodana-js:2026.2@sha256:404d9f77a5ec6b9d78b82c022135d6b3d1c1891a2e454cad671faa10766f48d2
+image: jetbrains/qodana-js:2026.3@sha256:b004b4a2739da8673aa819307ab1ac311430edee3a462d67320f16bd41034796
 
 # ── SCA: third-party license audit (Ultimate Plus) ────────────────────────────
 # Scans npm/Yarn deps and surfaces license conflicts as problems. qpanel-admin-authenticated-authorization is AGPL-3.0-or-later
