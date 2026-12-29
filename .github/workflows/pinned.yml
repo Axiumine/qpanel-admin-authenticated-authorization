@@ -26,7 +26,7 @@ jobs:
     name: verify the commit to be tagged
     # The script that judges is the one of `main`, never one of the branch asked for.
     if: github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: runner4
     timeout-minutes: 5
     permissions:
       contents: read

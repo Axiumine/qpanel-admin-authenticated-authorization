@@ -30,7 +30,7 @@ jobs:
   dependabot-review-check:
     name: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && 'pr-agent / Review' || 'pr-agent placeholder' }}
     if: github.event.pull_request.user.login == 'dependabot[bot]'
-    runs-on: dependabot-ci
+    runs-on: runner4
     timeout-minutes: 5
     permissions: {}
     steps:
