@@ -69,6 +69,6 @@
   "resolutions": {
     "minimatch@npm:~10.2.4": "npm:^11.0.10",
     "qs@npm:6.15.1": "npm:^6.17.1",
-    "tar@npm:^7.5.7": "npm:^8.0.5"
+    "tar@npm:^7.5.7": "npm:~8.1.9"
   }
 }
